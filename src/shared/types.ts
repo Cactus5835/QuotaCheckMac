@@ -7,6 +7,123 @@ export type ProviderId =
   | 'opencodeGo'
   | 'copilot';
 
+export type CloudSyncProviderId = 'codex' | 'antigravity' | 'commandCode' | 'copilot';
+export type CloudProviderCode = 0 | 1 | 2 | 3;
+
+export interface CloudCodexData {
+  short?: number;
+  shortTime?: number;
+  week?: number;
+  weekTime?: number;
+  passes?: number;
+}
+
+export interface CloudAntigravityData {
+  short?: number;
+  shortTime?: number;
+  week?: number;
+  weekTime?: number;
+  other_short?: number;
+  other_shortTime?: number;
+  other_week?: number;
+  other_weekTime?: number;
+}
+
+export interface CloudCommandCodeData {
+  short?: number;
+  shortTime?: number;
+  week?: number;
+  weekTime?: number;
+  month?: number;
+  monthTime?: number;
+}
+
+export interface CloudCopilotData {
+  month?: number;
+  used?: number;
+  total?: number;
+}
+
+export type CloudQuotaData =
+  | CloudCodexData
+  | CloudAntigravityData
+  | CloudCommandCodeData
+  | CloudCopilotData;
+
+export interface CloudQuotaRecord {
+  provider: CloudProviderCode;
+  at: number;
+  data: CloudQuotaData | null;
+}
+
+export interface CloudQuotaPostPayload {
+  provider: CloudProviderCode;
+  at: number;
+  data: CloudQuotaData;
+}
+
+export type CloudHeartbeatMinutes = 5 | 10 | 15 | 30;
+
+export interface CloudSyncSettings {
+  enabled: boolean;
+  baseUrl: string;
+  heartbeatMinutes: CloudHeartbeatMinutes;
+  providers: Record<CloudSyncProviderId, boolean>;
+}
+
+export type CloudAuthStatus =
+  | 'signedOut'
+  | 'connected'
+  | 'expired'
+  | 'checking'
+  | 'error';
+
+export type CloudAuthSource = 'session' | 'cookie' | 'none';
+
+export type CloudErrorCode =
+  | 'auth'
+  | 'forbidden'
+  | 'network'
+  | 'http'
+  | 'invalidUrl'
+  | 'payload';
+
+export interface CloudProviderSyncStatus {
+  provider: CloudSyncProviderId;
+  providerCode: CloudProviderCode;
+  inFlight: boolean;
+  lastPushedAt?: string;
+  lastPushedDataAt?: number;
+  lastError?: string;
+  remoteAt?: number;
+  remoteData?: CloudQuotaData | null;
+}
+
+export interface CloudSyncRuntimeState {
+  authStatus: CloudAuthStatus;
+  authSource: CloudAuthSource;
+  sessionAvailable: boolean;
+  manualCookieConfigured: boolean;
+  pausedForAuth: boolean;
+  syncing: boolean;
+  lastCheckedAt?: string;
+  lastSyncedAt?: string;
+  lastError?: string;
+  lastErrorCode?: CloudErrorCode;
+  lastClearedAt?: number;
+  providers: Record<CloudSyncProviderId, CloudProviderSyncStatus>;
+}
+
+export interface CloudSyncActionResult {
+  ok: boolean;
+  synced?: number;
+  skipped?: number;
+  failed?: number;
+  at?: number;
+  status?: CloudAuthStatus;
+  error?: string;
+}
+
 export type AuthMode = 'auto' | 'local' | 'oauth';
 
 export type AuthSource =
@@ -189,6 +306,7 @@ export interface AppSettings {
   launchAtLogin: boolean;
   onboardingCompleted: boolean;
   copilotCustomClientId: string;
+  cloudSync: CloudSyncSettings;
 }
 
 export interface QuotaHistorySample {
@@ -231,7 +349,7 @@ export interface OAuthFlowState {
 }
 
 export type MainTab = 'history' | 'settings';
-export type SettingsSection = 'services' | 'display' | 'refresh' | 'general';
+export type SettingsSection = 'services' | 'display' | 'refresh' | 'cloud' | 'general';
 
 export interface DiagnosticLogEntry {
   timestamp: string;
@@ -248,6 +366,7 @@ export interface AppStatePayload {
   appVersion: string;
   providers: Record<ProviderId, ProviderRuntimeState>;
   serviceStatuses: Partial<Record<ProviderId, ServiceStatusSnapshot>>;
+  cloudSync: CloudSyncRuntimeState;
   history: QuotaHistoryData;
   oauthFlows: Partial<Record<ProviderId, OAuthFlowState>>;
   mainTab: MainTab;
@@ -282,6 +401,13 @@ export interface QuotaCheckBridge {
   ) => Promise<{ ok: boolean; error?: string }>;
   clearManualCredential: (provider: ProviderId) => Promise<void>;
   testProxy: (proxy: GlobalProxyConfig) => Promise<ProxyTestResult>;
+  openCloudLogin: () => Promise<{ ok: boolean; error?: string }>;
+  logoutCloudSession: () => Promise<void>;
+  saveCloudCookie: (cookie: string) => Promise<{ ok: boolean; error?: string }>;
+  clearCloudCookie: () => Promise<void>;
+  testCloudConnection: () => Promise<CloudSyncActionResult>;
+  syncCloudNow: (provider?: CloudSyncProviderId) => Promise<CloudSyncActionResult>;
+  clearCloudSnapshots: () => Promise<CloudSyncActionResult>;
   openMainWindow: (tab: MainTab, section?: SettingsSection) => Promise<void>;
   hidePopover: () => Promise<void>;
   setFloatingHudPosition: (pos: FloatingHudPosition) => Promise<void>;

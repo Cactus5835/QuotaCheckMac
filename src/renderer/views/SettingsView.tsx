@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
@@ -13,14 +14,29 @@ import {
   LogOut,
   Monitor,
   RefreshCw,
+  RotateCcw,
   Sliders,
   Terminal,
+  Trash2,
+  Upload,
 } from 'lucide-react';
-import { authModeLabel, tr } from '@shared/i18n';
+import {
+  CLOUD_SYNC_PROVIDERS,
+  DEFAULT_CLOUD_BASE_URL,
+  normalizeCloudBaseUrl,
+} from '@shared/cloud-sync';
+import { authModeLabel, formatRelativeAge, tr } from '@shared/i18n';
 import { PROVIDER_DESCRIPTORS } from '@shared/providers';
 import type {
   AppStatePayload,
   AuthMode,
+  CloudAntigravityData,
+  CloudCodexData,
+  CloudCommandCodeData,
+  CloudCopilotData,
+  CloudHeartbeatMinutes,
+  CloudQuotaData,
+  CloudSyncProviderId,
   DiagnosticLogEntry,
   GlobalProxyConfig,
   LanguageMode,
@@ -28,10 +44,51 @@ import type {
   ProviderId,
   ProxyTestResult,
   RefreshIntervalMinutes,
+  ResolvedLanguage,
   SettingsSection,
   ThemeMode,
 } from '@shared/types';
 import { ProviderTile } from '../components/Icons';
+
+function formatCloudRemoteSummary(
+  provider: CloudSyncProviderId,
+  data: CloudQuotaData | null | undefined,
+  lang: ResolvedLanguage
+): string {
+  if (data === null) {
+    return tr(lang, 'Cleared on cloud', '云端已清除');
+  }
+  if (!data) {
+    return tr(lang, 'No cloud record', '云端暂无记录');
+  }
+  const parts: string[] = [];
+  if (provider === 'codex') {
+    const d = data as CloudCodexData;
+    if (d.short !== undefined) parts.push(`5H ${Math.round(d.short)}%`);
+    if (d.week !== undefined) parts.push(`${tr(lang, 'WK', '周')} ${Math.round(d.week)}%`);
+    if (d.passes !== undefined) parts.push(`passes ${d.passes}`);
+  } else if (provider === 'antigravity') {
+    const d = data as CloudAntigravityData;
+    if (d.short !== undefined) parts.push(`Gemini 5H ${Math.round(d.short)}%`);
+    if (d.week !== undefined) parts.push(`Gemini ${tr(lang, 'WK', '周')} ${Math.round(d.week)}%`);
+    if (d.other_short !== undefined) parts.push(`3P 5H ${Math.round(d.other_short)}%`);
+    if (d.other_week !== undefined) parts.push(`3P ${tr(lang, 'WK', '周')} ${Math.round(d.other_week)}%`);
+  } else if (provider === 'commandCode') {
+    const d = data as CloudCommandCodeData;
+    if (d.short !== undefined) parts.push(`5H ${Math.round(d.short)}%`);
+    if (d.week !== undefined) parts.push(`${tr(lang, 'WK', '周')} ${Math.round(d.week)}%`);
+    if (d.month !== undefined) parts.push(`${tr(lang, 'MO', '月')} ${Math.round(d.month)}%`);
+  } else if (provider === 'copilot') {
+    const d = data as CloudCopilotData;
+    if (d.month !== undefined) parts.push(`${Math.round(d.month)}%`);
+    if (d.used !== undefined && d.total !== undefined) {
+      parts.push(`${d.used}/${d.total}`);
+    } else if (d.used !== undefined) {
+      parts.push(tr(lang, `used ${d.used}`, `已用 ${d.used}`));
+    }
+  }
+  return parts.length > 0 ? parts.join(' · ') : tr(lang, 'Synced', '已同步');
+}
 
 const ToggleSwitch: React.FC<{
   checked: boolean;
@@ -55,11 +112,13 @@ export const SettingsView: React.FC<{
   state: AppStatePayload;
   section: SettingsSection;
   onSelectSection: (s: SettingsSection) => void;
-}> = ({ state, section, onSelectSection }) => {
-  const { settings, providers, oauthFlows, resolvedLanguage: lang, resolvedTheme } = state;
+  nowMs?: number;
+}> = ({ state, section, onSelectSection, nowMs = Date.now() }) => {
+  const { settings, providers, oauthFlows, cloudSync, resolvedLanguage: lang, resolvedTheme } =
+    state;
   const isDark = resolvedTheme === 'dark';
 
-  // Local UI state for modals, drag-and-drop, proxy draft, and diagnostics
+  // Local UI state for modals, drag-and-drop, proxy draft, cloud sync, and diagnostics
   const [draggedId, setDraggedId] = useState<ProviderId | null>(null);
   const [claudeCodeInput, setClaudeCodeInput] = useState('');
   const [manualModal, setManualModal] = useState<{
@@ -71,12 +130,26 @@ export const SettingsView: React.FC<{
   const [proxyDraft, setProxyDraft] = useState<GlobalProxyConfig>(settings.proxy);
   const [proxyTesting, setProxyTesting] = useState(false);
   const [proxyTestResult, setProxyTestResult] = useState<ProxyTestResult | null>(null);
+  const [cloudUrlDraft, setCloudUrlDraft] = useState<string>(settings.cloudSync.baseUrl);
+  const [cloudUrlError, setCloudUrlError] = useState<string | null>(null);
+  const [cloudNotice, setCloudNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudCookieModal, setCloudCookieModal] = useState<{
+    value: string;
+    error?: string;
+  } | null>(null);
+  const [clearCloudConfirmOpen, setClearCloudConfirmOpen] = useState(false);
   const [agyNotice, setAgyNotice] = useState<string | null>(null);
   const [diagLogs, setDiagLogs] = useState<DiagnosticLogEntry[] | null>(null);
 
   useEffect(() => {
     setProxyDraft(settings.proxy);
   }, [settings.proxy.mode, settings.proxy.type, settings.proxy.host, settings.proxy.port]);
+
+  useEffect(() => {
+    setCloudUrlDraft(settings.cloudSync.baseUrl);
+    setCloudUrlError(null);
+  }, [settings.cloudSync.baseUrl]);
 
   const moveService = (id: ProviderId, direction: -1 | 1) => {
     const order = [...settings.serviceOrder];
@@ -127,10 +200,109 @@ export const SettingsView: React.FC<{
     setProxyTesting(false);
   };
 
+  const handleSaveCloudUrl = async (rawUrl: string) => {
+    const normalized = normalizeCloudBaseUrl(rawUrl);
+    if (!normalized.ok) {
+      setCloudUrlError(
+        tr(lang, normalized.error, '云端地址无效，请输入有效的 HTTPS 网站地址')
+      );
+      return;
+    }
+    setCloudUrlError(null);
+    setCloudUrlDraft(normalized.baseUrl);
+    if (normalized.baseUrl !== settings.cloudSync.baseUrl) {
+      await window.quotaCheck.updateSettings({
+        cloudSync: { ...settings.cloudSync, baseUrl: normalized.baseUrl },
+      });
+    }
+  };
+
+  const handleSaveCloudCookie = async () => {
+    if (!cloudCookieModal) return;
+    setCloudBusy(true);
+    const res = await window.quotaCheck.saveCloudCookie(cloudCookieModal.value);
+    setCloudBusy(false);
+    if (!res.ok) {
+      setCloudCookieModal({
+        ...cloudCookieModal,
+        error: res.error || tr(lang, 'Invalid Cookie', 'Cookie 格式无效'),
+      });
+      return;
+    }
+    setCloudCookieModal(null);
+    if (res.error) {
+      setCloudNotice({ ok: false, text: res.error });
+    } else {
+      setCloudNotice({
+        ok: true,
+        text: tr(lang, 'Cloud Cookie saved and verified.', '云端 Cookie 已加密保存并校验成功。'),
+      });
+    }
+  };
+
+  const handleCloudTest = async () => {
+    setCloudBusy(true);
+    setCloudNotice(null);
+    const res = await window.quotaCheck.testCloudConnection();
+    setCloudBusy(false);
+    setCloudNotice({
+      ok: res.ok,
+      text: res.ok
+        ? tr(lang, 'Connected to cloud API and loaded remote records.', '云端连接正常，已拉取最新云端记录。')
+        : res.error || tr(lang, 'Cloud connection check failed.', '云端连接检测失败。'),
+    });
+  };
+
+  const handleCloudSyncNow = async (provider?: CloudSyncProviderId) => {
+    setCloudBusy(true);
+    setCloudNotice(null);
+    const res = await window.quotaCheck.syncCloudNow(provider);
+    setCloudBusy(false);
+    if (res.ok) {
+      const synced = res.synced ?? 0;
+      const skipped = res.skipped ?? 0;
+      setCloudNotice({
+        ok: true,
+        text:
+          synced > 0
+            ? tr(
+                lang,
+                `Synced ${synced} service(s) to cloud${skipped > 0 ? ` (${skipped} waiting for local data)` : ''}.`,
+                `已推送 ${synced} 个服务到云端${skipped > 0 ? `（${skipped} 个暂无本地数据已跳过）` : ''}。`
+              )
+            : tr(
+                lang,
+                'No local quota snapshots available to push yet — refresh local quotas first.',
+                '当前没有可推送的本地额度快照，请先刷新本地额度。'
+              ),
+      });
+    } else {
+      setCloudNotice({
+        ok: false,
+        text: res.error || tr(lang, 'Cloud sync failed.', '云端同步失败。'),
+      });
+    }
+  };
+
+  const handleClearCloudSnapshots = async () => {
+    setClearCloudConfirmOpen(false);
+    setCloudBusy(true);
+    setCloudNotice(null);
+    const res = await window.quotaCheck.clearCloudSnapshots();
+    setCloudBusy(false);
+    setCloudNotice({
+      ok: res.ok,
+      text: res.ok
+        ? tr(lang, 'Cleared all 4 cloud snapshots.', '已清除云端全部 4 个平台的额度快照。')
+        : res.error || tr(lang, 'Failed to clear cloud snapshots.', '清除云端快照失败。'),
+    });
+  };
+
   const navItems: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
     { id: 'services', label: tr(lang, 'Services & Auth', '服务与凭据'), icon: <Layers size={14} /> },
     { id: 'display', label: tr(lang, 'Display', '外观与显示'), icon: <Monitor size={14} /> },
     { id: 'refresh', label: tr(lang, 'Data & Refresh', '刷新与代理'), icon: <RefreshCw size={14} /> },
+    { id: 'cloud', label: tr(lang, 'Cloud Sync', '云端同步'), icon: <Cloud size={14} /> },
     { id: 'general', label: tr(lang, 'Alerts & General', '提醒与通用'), icon: <Sliders size={14} /> },
   ];
 
@@ -839,7 +1011,388 @@ export const SettingsView: React.FC<{
         )}
 
         {/* ================================================================ */}
-        {/* 4. ALERTS & GENERAL                                              */}
+        {/* 4. CLOUD SYNC                                                    */}
+        {/* ================================================================ */}
+        {section === 'cloud' && (
+          <div>
+            <div className="page-title">{tr(lang, 'Cloud Sync', '云端同步')}</div>
+            <div className="page-desc">
+              {tr(
+                lang,
+                'Push fresh local quota snapshots to your private cloud dashboard via /api/quota. Uses the unified global network proxy.',
+                '通过 /api/quota 将本地采集到的额度快照自动推送至你的私人云端看板，复用统一全局代理配置。'
+              )}
+            </div>
+
+            {cloudNotice && (
+              <div
+                className="cloud-banner"
+                data-tone={cloudNotice.ok ? 'ok' : 'warn'}
+                style={{ marginTop: 10 }}
+              >
+                {cloudNotice.text}
+              </div>
+            )}
+
+            {(cloudSync.pausedForAuth || cloudSync.lastError) && (
+              <div className="cloud-banner" data-tone="danger" style={{ marginTop: 10 }}>
+                {cloudSync.lastError ||
+                  tr(
+                    lang,
+                    'Cloud sign-in expired — background sync is paused. Sign in again to resume.',
+                    '云端登录已过期，后台推送已暂停，请重新登录恢复同步。'
+                  )}
+              </div>
+            )}
+
+            {/* Connection & Auth Card */}
+            <div className="prefs-card">
+              <div className="prefs-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                    <span className="prefs-row-title">
+                      {tr(lang, 'Automatic Cloud Push', '开启云端自动推送')}
+                    </span>
+                    <span className="cloud-status-pill" data-status={cloudSync.authStatus}>
+                      {cloudSync.authStatus === 'connected'
+                        ? tr(lang, 'Connected', '已连接')
+                        : cloudSync.authStatus === 'expired'
+                          ? tr(lang, 'Sign-in Expired', '登录已过期')
+                          : cloudSync.authStatus === 'checking'
+                            ? tr(lang, 'Checking…', '检测中…')
+                            : cloudSync.authStatus === 'error'
+                              ? tr(lang, 'Error', '异常')
+                              : tr(lang, 'Signed Out', '未登录')}
+                    </span>
+                    {cloudSync.authSource !== 'none' && (
+                      <span
+                        className="auth-pill"
+                        data-cat={cloudSync.authSource === 'session' ? 'oauth' : 'manual'}
+                      >
+                        {cloudSync.authSource === 'session'
+                          ? tr(lang, 'Browser Session', '内置会话')
+                          : 'Cookie'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="prefs-row-sub">
+                    {tr(
+                      lang,
+                      'Pushes immediately when a supported service changes, throttles unchanged snapshots by heartbeat, and never overwrites cloud on local error.',
+                      '支持的平台额度变化时立即推送；无变化时按心跳间隔刷新时间戳；本地刷新失败绝不覆盖云端。'
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={settings.cloudSync.enabled}
+                  onChange={(enabled) =>
+                    void window.quotaCheck.updateSettings({
+                      cloudSync: { ...settings.cloudSync, enabled },
+                    })
+                  }
+                />
+              </div>
+
+              <div className="prefs-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={cloudBusy}
+                    onClick={async () => {
+                      setCloudNotice(null);
+                      const res = await window.quotaCheck.openCloudLogin();
+                      if (!res.ok && res.error) {
+                        setCloudNotice({ ok: false, text: res.error });
+                      }
+                    }}
+                  >
+                    <LogIn size={12} />
+                    {cloudSync.authStatus === 'expired'
+                      ? tr(lang, 'Re-sign in to Cloud', '重新登录云端')
+                      : cloudSync.sessionAvailable
+                        ? tr(lang, 'Open Login Window', '打开登录窗口')
+                        : tr(lang, 'Sign in to Cloud', '登录云端')}
+                  </button>
+
+                  <button
+                    className="btn btn-sm"
+                    disabled={cloudBusy}
+                    onClick={() => setCloudCookieModal({ value: '' })}
+                  >
+                    <KeyRound size={12} />
+                    {cloudSync.manualCookieConfigured
+                      ? tr(lang, 'Update Cookie', '更新手动 Cookie')
+                      : tr(lang, 'Paste Cookie', '手动粘贴 Cookie')}
+                  </button>
+
+                  {cloudSync.manualCookieConfigured && (
+                    <button
+                      className="btn btn-sm btn-danger"
+                      disabled={cloudBusy}
+                      onClick={() => void window.quotaCheck.clearCloudCookie()}
+                    >
+                      {tr(lang, 'Clear Cookie', '清除 Cookie')}
+                    </button>
+                  )}
+
+                  <button
+                    className="btn btn-sm"
+                    disabled={cloudBusy || cloudSync.authStatus === 'checking'}
+                    onClick={() => void handleCloudTest()}
+                  >
+                    <RefreshCw
+                      size={12}
+                      className={cloudSync.authStatus === 'checking' ? 'spin' : undefined}
+                    />
+                    {tr(lang, 'Check Status', '检测连接')}
+                  </button>
+
+                  {cloudSync.sessionAvailable && (
+                    <button
+                      className="btn btn-sm btn-danger"
+                      disabled={cloudBusy}
+                      onClick={() => void window.quotaCheck.logoutCloudSession()}
+                    >
+                      <LogOut size={12} />
+                      {tr(lang, 'Sign out', '退出会话')}
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const normalized = normalizeCloudBaseUrl(settings.cloudSync.baseUrl);
+                    if (normalized.ok) {
+                      void window.quotaCheck.openExternal(normalized.baseUrl);
+                    }
+                  }}
+                >
+                  <ExternalLink size={12} />
+                  {tr(lang, 'Open Dashboard', '打开看板')}
+                </button>
+              </div>
+
+              <div className="prefs-row" style={{ flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 160 }}>
+                  <div className="prefs-row-title">{tr(lang, 'Cloud Server URL', '云端服务地址')}</div>
+                  <div className="prefs-row-sub">
+                    {tr(lang, 'Endpoint /api/quota will be appended automatically.', '自动请求该域名下的 /api/quota 接口。')}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 260 }}>
+                  <input
+                    className="input mono"
+                    style={{ flex: 1, fontSize: 11.5 }}
+                    value={cloudUrlDraft}
+                    onChange={(e) => {
+                      setCloudUrlDraft(e.target.value);
+                      setCloudUrlError(null);
+                    }}
+                    onBlur={() => void handleSaveCloudUrl(cloudUrlDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        void handleSaveCloudUrl(cloudUrlDraft);
+                      }
+                    }}
+                  />
+                  {settings.cloudSync.baseUrl !== DEFAULT_CLOUD_BASE_URL && (
+                    <button
+                      className="icon-btn"
+                      title={tr(lang, 'Reset to default URL', '恢复默认地址')}
+                      onClick={() => void handleSaveCloudUrl(DEFAULT_CLOUD_BASE_URL)}
+                    >
+                      <RotateCcw size={13} />
+                    </button>
+                  )}
+                </div>
+                {cloudUrlError && (
+                  <div style={{ width: '100%', fontSize: 11, color: 'var(--danger)' }}>
+                    {cloudUrlError}
+                  </div>
+                )}
+              </div>
+
+              <div className="prefs-row">
+                <div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Unchanged Snapshot Heartbeat', '数据无变化时的心跳间隔')}
+                  </div>
+                  <div className="prefs-row-sub">
+                    {tr(
+                      lang,
+                      'Quota changes always push right away; unchanged data refreshes cloud timestamp at this cadence.',
+                      '额度数值有变化时立即推送；无变化时按此间隔刷新云端时间戳。'
+                    )}
+                  </div>
+                </div>
+                <div className="segmented">
+                  {([5, 10, 15, 30] as CloudHeartbeatMinutes[]).map((m) => (
+                    <button
+                      key={m}
+                      className="segmented-item tabular"
+                      data-active={settings.cloudSync.heartbeatMinutes === m}
+                      onClick={() =>
+                        void window.quotaCheck.updateSettings({
+                          cloudSync: { ...settings.cloudSync, heartbeatMinutes: m },
+                        })
+                      }
+                    >
+                      {m}m
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 4 Cloud-Supported Providers Card */}
+            <div className="prefs-card">
+              <div className="prefs-row" style={{ background: 'var(--bg-fill)' }}>
+                <div>
+                  <div className="prefs-row-title" style={{ fontSize: 12 }}>
+                    {tr(lang, 'Synced Services (4 API Platforms)', '同步平台（云端 API 支持 4 个平台）')}
+                  </div>
+                  <div className="prefs-row-sub">
+                    {tr(
+                      lang,
+                      'Claude Code, Cursor, and OpenCode Go remain local-only until the cloud API adds support.',
+                      '云端接口当前支持编号 0–3 四个平台；Claude Code、Cursor、OpenCode Go 仅保留在本地显示。'
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {CLOUD_SYNC_PROVIDERS.map((id) => {
+                const desc = PROVIDER_DESCRIPTORS[id];
+                const enabled = settings.cloudSync.providers[id];
+                const status = cloudSync.providers[id];
+                const hasLocalSnap = Boolean(providers[id]?.snapshot);
+                const pushedAge = status.lastPushedAt
+                  ? formatRelativeAge(Date.parse(status.lastPushedAt), lang, nowMs)
+                  : undefined;
+                const remoteAge =
+                  status.remoteAt !== undefined
+                    ? formatRelativeAge(status.remoteAt, lang, nowMs)
+                    : undefined;
+
+                return (
+                  <div className="prefs-row" key={id} style={{ opacity: enabled ? 1 : 0.55 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                      <ProviderTile provider={id} isDark={isDark} size={22} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 600, fontSize: 12.5 }}>{desc.title}</span>
+                          <span className="auth-pill mono" data-cat="none">
+                            #{status.providerCode}
+                          </span>
+                          {pushedAge && (
+                            <span className="auth-pill" data-cat="local">
+                              {tr(lang, `Pushed ${pushedAge}`, `${pushedAge}已推送`)}
+                            </span>
+                          )}
+                          {!hasLocalSnap && (
+                            <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                              {tr(lang, 'Waiting for local snapshot', '等待本地数据')}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                          {tr(lang, 'Cloud', '云端')}:{' '}
+                          {formatCloudRemoteSummary(id, status.remoteData, lang)}
+                          {remoteAge ? ` · ${remoteAge}` : ''}
+                        </div>
+                        {status.lastError && (
+                          <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 2 }}>
+                            {status.lastError}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        className="icon-btn"
+                        disabled={
+                          cloudBusy ||
+                          status.inFlight ||
+                          !hasLocalSnap ||
+                          (!cloudSync.sessionAvailable && !cloudSync.manualCookieConfigured)
+                        }
+                        title={tr(lang, 'Push this service now', '立即推送该平台')}
+                        onClick={() => void handleCloudSyncNow(id)}
+                      >
+                        <Upload size={13} className={status.inFlight ? 'spin' : undefined} />
+                      </button>
+                      <ToggleSwitch
+                        checked={enabled}
+                        onChange={(nextVal) =>
+                          void window.quotaCheck.updateSettings({
+                            cloudSync: {
+                              ...settings.cloudSync,
+                              providers: {
+                                ...settings.cloudSync.providers,
+                                [id]: nextVal,
+                              },
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="prefs-row">
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  {cloudSync.lastSyncedAt
+                    ? tr(
+                        lang,
+                        `Last pushed ${formatRelativeAge(Date.parse(cloudSync.lastSyncedAt), lang, nowMs)}`,
+                        `最近推送：${formatRelativeAge(Date.parse(cloudSync.lastSyncedAt), lang, nowMs)}`
+                      )
+                    : cloudSync.lastCheckedAt
+                      ? tr(
+                          lang,
+                          `Checked ${formatRelativeAge(Date.parse(cloudSync.lastCheckedAt), lang, nowMs)}`,
+                          `最近检测：${formatRelativeAge(Date.parse(cloudSync.lastCheckedAt), lang, nowMs)}`
+                        )
+                      : tr(lang, 'Ready to sync once signed in.', '登录云端后即可开始同步。')}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    className="btn btn-sm btn-danger"
+                    disabled={
+                      cloudBusy ||
+                      cloudSync.syncing ||
+                      (!cloudSync.sessionAvailable && !cloudSync.manualCookieConfigured)
+                    }
+                    onClick={() => setClearCloudConfirmOpen(true)}
+                  >
+                    <Trash2 size={12} />
+                    {tr(lang, 'Clear Cloud…', '清除云端快照…')}
+                  </button>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={
+                      cloudBusy ||
+                      cloudSync.syncing ||
+                      (!cloudSync.sessionAvailable && !cloudSync.manualCookieConfigured)
+                    }
+                    onClick={() => void handleCloudSyncNow()}
+                  >
+                    <Upload size={12} className={cloudSync.syncing ? 'spin' : undefined} />
+                    {cloudSync.syncing
+                      ? tr(lang, 'Syncing…', '同步中…')
+                      : tr(lang, 'Sync Now', '立即同步')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* 5. ALERTS & GENERAL                                              */}
         {/* ================================================================ */}
         {section === 'general' && (
           <div>
@@ -1079,6 +1632,87 @@ export const SettingsView: React.FC<{
               </button>
               <button className="btn btn-primary" onClick={() => void handleSaveManual()}>
                 {tr(lang, 'Save Securely', '加密保存')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Cloud Cookie Fallback Modal */}
+      {cloudCookieModal && (
+        <div className="modal-backdrop" onClick={() => setCloudCookieModal(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: 14.5, fontWeight: 600 }}>
+              {tr(lang, 'Manual Cloud Session Cookie', '手动配置云端 Cookie（兜底）')}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.45 }}>
+              {tr(
+                lang,
+                'In a signed-in browser tab, open DevTools → Network → select /api/quota → copy the Request Cookie header value. Stored encrypted locally via safeStorage and automatically redacted from logs.',
+                '在已登录看板的浏览器中打开开发者工具 → Network → 找到 /api/quota 请求 → 复制请求头中的 Cookie 内容。Cookie 将通过系统 safeStorage 加密保存在本地，且不会出现在诊断日志中。'
+              )}
+            </div>
+            <input
+              className="input mono"
+              type="password"
+              autoFocus
+              style={{ width: '100%', marginTop: 12 }}
+              placeholder="name=value; other=value"
+              value={cloudCookieModal.value}
+              onChange={(e) =>
+                setCloudCookieModal({ value: e.target.value, error: undefined })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleSaveCloudCookie();
+              }}
+            />
+            {cloudCookieModal.error && (
+              <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 6 }}>
+                {cloudCookieModal.error}
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button className="btn" onClick={() => setCloudCookieModal(null)}>
+                {tr(lang, 'Cancel', '取消')}
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={cloudBusy}
+                onClick={() => void handleSaveCloudCookie()}
+              >
+                {tr(lang, 'Save & Verify', '加密保存并校验')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm DELETE /api/quota Modal */}
+      {clearCloudConfirmOpen && (
+        <div className="modal-backdrop" onClick={() => setClearCloudConfirmOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--danger)' }}>
+              {tr(lang, 'Clear All Cloud Snapshots?', '确认清除云端全部快照？')}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.5 }}>
+              {tr(
+                lang,
+                'This sends DELETE /api/quota and removes cloud snapshots for all 4 platforms (Codex, Antigravity, Command Code, GitHub Copilot). Local history on this computer is not affected, and newer local refreshes will upload again.',
+                '此操作将调用 DELETE /api/quota，清空云端所有 4 个平台（Codex、Antigravity、Command Code、GitHub Copilot）的最新快照。本机历史记录不受影响，之后产生的新本地采集结果仍可重新推送。'
+              )}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button className="btn" onClick={() => setClearCloudConfirmOpen(false)}>
+                {tr(lang, 'Cancel', '取消')}
+              </button>
+              <button
+                className="btn btn-danger"
+                style={{ borderColor: 'var(--danger)' }}
+                disabled={cloudBusy}
+                onClick={() => void handleClearCloudSnapshots()}
+              >
+                <Trash2 size={12} />
+                {tr(lang, 'Confirm Clear All', '确认清除全部')}
               </button>
             </div>
           </div>

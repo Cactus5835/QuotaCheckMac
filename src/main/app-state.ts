@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { normalizeCloudBaseUrl } from '../shared/cloud-sync';
 import { resolveLanguage, tr } from '../shared/i18n';
 import {
   DEFAULT_SERVICE_ORDER,
@@ -8,6 +9,8 @@ import {
 import type {
   AppSettings,
   AppStatePayload,
+  CloudSyncActionResult,
+  CloudSyncProviderId,
   DiagnosticLogEntry,
   GlobalProxyConfig,
   MainTab,
@@ -17,12 +20,18 @@ import type {
   ProviderRuntimeState,
   ProxyResolution,
   QuotaFailure,
+  QuotaSnapshot,
   ResolvedLanguage,
   ServiceStatusSnapshot,
   SettingsSection,
 } from '../shared/types';
 import { findExecutable, sanitizeApiKey } from './auth/local-credentials';
 import { OAuthFlowManager, type BrowserOpener } from './auth/oauth-flows';
+import {
+  CloudSyncManager,
+  ElectronCloudTransport,
+  type CloudTransport,
+} from './cloud-sync';
 import { UnifiedNetworkClient } from './network';
 import { PROVIDER_ADAPTERS } from './providers/registry';
 import { fetchServiceStatuses } from './providers/service-status';
@@ -46,7 +55,18 @@ export interface AppStateHooks {
   getSystemDarkMode: () => boolean;
   getAppVersion: () => string;
   openExternal: BrowserOpener;
-  sendNotification: (title: string, body: string) => void;
+  openCloudLoginWindow?: (
+    targetUrl: string,
+    callbacks: {
+      onCheckLogin: (url: string) => Promise<boolean>;
+      onClosed: () => void;
+    }
+  ) => void;
+  sendNotification: (
+    title: string,
+    body: string,
+    target?: { tab: MainTab; section?: SettingsSection }
+  ) => void;
   setLaunchAtLogin: (enabled: boolean) => void;
   onStateBroadcast: (payload: AppStatePayload) => void;
 }
@@ -177,6 +197,7 @@ export class AppStateController {
   readonly logger: DiagnosticLogger;
   readonly scheduler: QuotaScheduler;
   readonly oauthManager: OAuthFlowManager;
+  readonly cloudSync: CloudSyncManager;
 
   private readonly hooks: AppStateHooks;
   private providers: Record<ProviderId, ProviderRuntimeState>;
@@ -186,7 +207,7 @@ export class AppStateController {
   private settingsSection: SettingsSection = 'services';
   private statusGeneration = 0;
 
-  constructor(dataDir: string, hooks: AppStateHooks) {
+  constructor(dataDir: string, hooks: AppStateHooks, cloudTransport?: CloudTransport) {
     this.hooks = hooks;
     cleanupLeftoverTempFiles(dataDir);
 
@@ -239,6 +260,27 @@ export class AppStateController {
         void this.probeAllProviders().then(() => this.refreshProvider(provider, 'manual'));
       },
     });
+
+    this.cloudSync = new CloudSyncManager({
+      getSettings: () => this.settingsStore.get().cloudSync,
+      getLanguage: () =>
+        resolveLanguage(this.settingsStore.get().language, this.hooks.getSystemLocale()),
+      getSnapshots: () => {
+        const result: Partial<Record<ProviderId, QuotaSnapshot>> = {};
+        for (const id of DEFAULT_SERVICE_ORDER) {
+          if (this.providers[id]?.snapshot) {
+            result[id] = this.providers[id].snapshot;
+          }
+        }
+        return result;
+      },
+      vault: this.vaultStore,
+      transport: cloudTransport ?? new ElectronCloudTransport(this.network, settings.proxy),
+      logger: this.logger,
+      sendExpiryNotification: (title, body) =>
+        this.hooks.sendNotification(title, body, { tab: 'settings', section: 'cloud' }),
+      onStateChange: () => this.broadcast(),
+    });
   }
 
   async bootstrap(): Promise<void> {
@@ -246,6 +288,7 @@ export class AppStateController {
     await this.probeAllProviders();
     this.broadcast();
     this.scheduler.start();
+    void this.cloudSync.bootstrap();
   }
 
   shutdown(): void {
@@ -273,6 +316,7 @@ export class AppStateController {
       appVersion: this.hooks.getAppVersion(),
       providers: structuredClone(this.providers),
       serviceStatuses: structuredClone(this.serviceStatuses),
+      cloudSync: this.cloudSync.getState(),
       history: this.historyStore.getData(),
       oauthFlows: this.oauthManager.getStates(),
       mainTab: this.mainTab,
@@ -399,9 +443,11 @@ export class AppStateController {
               `${trig.limit.displayName} remaining quota dropped to ${trig.remainingPercent}% (threshold ${trig.threshold}%).`,
               `${trig.limit.displayName} 剩余额度已降至 ${trig.remainingPercent}%（阈值 ${trig.threshold}%）。`
             );
-            this.hooks.sendNotification(title, body);
+            this.hooks.sendNotification(title, body, { tab: 'history' });
           }
         }
+
+        void this.cloudSync.onProviderSnapshotUpdated(provider, result.snapshot);
       } else {
         // Keep stale snapshot on error!
         const lang = resolveLanguage(settings.language, this.hooks.getSystemLocale());
@@ -469,6 +515,14 @@ export class AppStateController {
       JSON.stringify(prev.proxy) !== JSON.stringify(next.proxy)
     ) {
       this.network.setProxyConfig(next.proxy);
+      void this.cloudSync.onProxyChanged(next.proxy);
+    }
+
+    if (
+      patch.cloudSync &&
+      JSON.stringify(prev.cloudSync) !== JSON.stringify(next.cloudSync)
+    ) {
+      void this.cloudSync.onSettingsChanged(prev.cloudSync, next.cloudSync);
     }
 
     if (
@@ -579,6 +633,62 @@ export class AppStateController {
     return this.network.testProxy(proxy);
   }
 
+  async openCloudLogin(): Promise<{ ok: boolean; error?: string }> {
+    const settings = this.settingsStore.get();
+    const urlInfo = normalizeCloudBaseUrl(settings.cloudSync.baseUrl);
+    if (!urlInfo.ok) {
+      return { ok: false, error: urlInfo.error };
+    }
+    if (!this.hooks.openCloudLoginWindow) {
+      return { ok: false, error: 'Cloud login window is unavailable in this environment' };
+    }
+    await this.cloudSync.onProxyChanged(settings.proxy);
+    this.hooks.openCloudLoginWindow(urlInfo.baseUrl, {
+      onCheckLogin: async (currentUrl) => {
+        const loggedIn = await this.cloudSync.probeSessionFromLoginWindow(currentUrl);
+        if (loggedIn) {
+          const latest = this.settingsStore.get();
+          if (!latest.cloudSync.enabled) {
+            this.settingsStore.update({
+              cloudSync: { ...latest.cloudSync, enabled: true },
+            });
+            this.broadcast();
+          }
+          void this.cloudSync.syncNow();
+        }
+        return loggedIn;
+      },
+      onClosed: () => {
+        void this.cloudSync.onLoginWindowClosed();
+      },
+    });
+    return { ok: true };
+  }
+
+  async logoutCloudSession(): Promise<void> {
+    await this.cloudSync.logoutSession();
+  }
+
+  async saveCloudCookie(rawCookie: string): Promise<{ ok: boolean; error?: string }> {
+    return this.cloudSync.saveManualCookie(rawCookie);
+  }
+
+  async clearCloudCookie(): Promise<void> {
+    await this.cloudSync.clearManualCookie();
+  }
+
+  async testCloudConnection(): Promise<CloudSyncActionResult> {
+    return this.cloudSync.testConnection({ silentOnAuthFailure: false });
+  }
+
+  async syncCloudNow(provider?: CloudSyncProviderId): Promise<CloudSyncActionResult> {
+    return this.cloudSync.syncNow(provider);
+  }
+
+  async clearCloudSnapshots(): Promise<CloudSyncActionResult> {
+    return this.cloudSync.clearCloudSnapshots();
+  }
+
   async launchAgyLogin(): Promise<{ ok: boolean; message: string }> {
     const agyPath = findExecutable('agy');
     if (!agyPath) {
@@ -611,10 +721,12 @@ export class AppStateController {
 
   formatDiagnosticReport(): string {
     const settings = this.settingsStore.get();
+    const cloud = this.cloudSync.getState();
     return this.logger.formatReport([
       `EnabledProviders: ${settings.serviceOrder.filter((id) => settings.providers[id]?.enabled).join(', ')}`,
       `ProxyMode: ${settings.proxy.mode}`,
       `RefreshInterval: ${settings.refreshIntervalMinutes}m`,
+      `CloudSync: enabled=${settings.cloudSync.enabled}, status=${cloud.authStatus}, source=${cloud.authSource}`,
     ]);
   }
 

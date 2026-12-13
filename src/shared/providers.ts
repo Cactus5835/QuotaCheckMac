@@ -1,3 +1,4 @@
+import { createDefaultCloudSyncSettings } from './cloud-sync';
 import type { AppSettings, ProviderDisplayConfig, ProviderId } from './types';
 
 export type OAuthStrategyKind =
@@ -198,6 +199,7 @@ export function createDefaultSettings(): AppSettings {
     launchAtLogin: false,
     onboardingCompleted: false,
     copilotCustomClientId: '',
+    cloudSync: createDefaultCloudSyncSettings(),
   };
 }
 

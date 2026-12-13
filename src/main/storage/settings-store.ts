@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createDefaultCloudSyncSettings } from '../../shared/cloud-sync';
 import {
   createDefaultProviderConfig,
   createDefaultSettings,
@@ -7,6 +8,8 @@ import {
 } from '../../shared/providers';
 import type {
   AppSettings,
+  CloudHeartbeatMinutes,
+  CloudSyncSettings,
   ProviderDisplayConfig,
   ProviderId,
   RefreshIntervalMinutes,
@@ -14,6 +17,7 @@ import type {
 import { atomicWriteJson, readJsonSafe } from './atomic-fs';
 
 const VALID_INTERVALS = new Set<RefreshIntervalMinutes>([1, 2, 3, 5, 10]);
+const VALID_HEARTBEATS = new Set<CloudHeartbeatMinutes>([5, 10, 15, 30]);
 
 export class SettingsStore {
   private readonly filePath: string;
@@ -34,6 +38,9 @@ export class SettingsStore {
       ...patch,
       proxy: patch.proxy ? { ...this.settings.proxy, ...patch.proxy } : this.settings.proxy,
       alerts: patch.alerts ? { ...this.settings.alerts, ...patch.alerts } : this.settings.alerts,
+      cloudSync: patch.cloudSync
+        ? this.mergeCloudSync(this.settings.cloudSync, patch.cloudSync)
+        : this.settings.cloudSync,
       providers: patch.providers
         ? this.mergeProviders(this.settings.providers, patch.providers)
         : this.settings.providers,
@@ -83,6 +90,28 @@ export class SettingsStore {
     return result;
   }
 
+  private mergeCloudSync(
+    base: CloudSyncSettings,
+    incoming?: Partial<CloudSyncSettings>
+  ): CloudSyncSettings {
+    const defaults = createDefaultCloudSyncSettings();
+    const candidateHeartbeat = (incoming?.heartbeatMinutes ??
+      base.heartbeatMinutes) as CloudHeartbeatMinutes;
+    return {
+      ...defaults,
+      ...base,
+      ...(incoming ?? {}),
+      heartbeatMinutes: VALID_HEARTBEATS.has(candidateHeartbeat)
+        ? candidateHeartbeat
+        : defaults.heartbeatMinutes,
+      providers: {
+        ...defaults.providers,
+        ...(base.providers ?? {}),
+        ...(incoming?.providers ?? {}),
+      },
+    };
+  }
+
   private loadFromDisk(): AppSettings {
     const defaults = createDefaultSettings();
     const saved = readJsonSafe<Partial<AppSettings>>(this.filePath);
@@ -112,6 +141,7 @@ export class SettingsStore {
         ...defaults.alerts,
         ...(saved.alerts ?? {}),
       },
+      cloudSync: this.mergeCloudSync(defaults.cloudSync, saved.cloudSync),
     };
   }
 }

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { app, BrowserWindow, screen } from 'electron';
 import type { FloatingHudPosition } from '../shared/types';
+import { CLOUD_SESSION_PARTITION, getCloudUserAgent } from './cloud-sync';
 
 export interface WindowManagerOptions {
   preloadPath: string;
@@ -22,6 +23,7 @@ export class WindowManager {
   private mainWindow: BrowserWindow | null = null;
   private hudWindow: BrowserWindow | null = null;
   private onboardingWindow: BrowserWindow | null = null;
+  private cloudLoginWindow: BrowserWindow | null = null;
   private lastPopoverHideAt = 0;
 
   constructor(opts: WindowManagerOptions) {
@@ -205,7 +207,11 @@ export class WindowManager {
 
     win.on('closed', () => {
       this.mainWindow = null;
-      if (process.platform === 'darwin' && (!this.onboardingWindow || this.onboardingWindow.isDestroyed())) {
+      if (
+        process.platform === 'darwin' &&
+        (!this.onboardingWindow || this.onboardingWindow.isDestroyed()) &&
+        (!this.cloudLoginWindow || this.cloudLoginWindow.isDestroyed())
+      ) {
         app.dock?.hide();
       }
       this.opts.onMainWindowClosed?.();
@@ -378,7 +384,11 @@ export class WindowManager {
 
     win.on('closed', () => {
       this.onboardingWindow = null;
-      if (process.platform === 'darwin' && (!this.mainWindow || this.mainWindow.isDestroyed())) {
+      if (
+        process.platform === 'darwin' &&
+        (!this.mainWindow || this.mainWindow.isDestroyed()) &&
+        (!this.cloudLoginWindow || this.cloudLoginWindow.isDestroyed())
+      ) {
         app.dock?.hide();
       }
     });
@@ -394,7 +404,130 @@ export class WindowManager {
     }
   }
 
+  // ============================================================================
+  // Embedded Cloud Login Window (isolated persist:quotacheck-cloud partition)
+  // ============================================================================
+
+  openCloudLoginWindow(
+    targetUrl: string,
+    callbacks: {
+      onCheckLogin: (url: string) => Promise<boolean>;
+      onClosed: () => void;
+    }
+  ): BrowserWindow {
+    if (process.platform === 'darwin') {
+      void app.dock?.show();
+    }
+
+    if (this.cloudLoginWindow && !this.cloudLoginWindow.isDestroyed()) {
+      if (this.cloudLoginWindow.isMinimized()) this.cloudLoginWindow.restore();
+      this.cloudLoginWindow.show();
+      this.cloudLoginWindow.focus();
+      return this.cloudLoginWindow;
+    }
+
+    // Security: NEVER attach app preload script to external web content
+    const win = new BrowserWindow({
+      width: 960,
+      height: 720,
+      minWidth: 680,
+      minHeight: 520,
+      title: 'QuotaCheck — Cloud Sign In',
+      show: false,
+      webPreferences: {
+        partition: CLOUD_SESSION_PARTITION,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+
+    const cleanUa = getCloudUserAgent(win.webContents.userAgent);
+    win.webContents.setUserAgent(cleanUa);
+
+    // Allow SSO / OAuth popups (e.g. Google / Apple / Microsoft login) inside the same isolated partition
+    win.webContents.setWindowOpenHandler(() => ({
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        width: 540,
+        height: 680,
+        webPreferences: {
+          partition: CLOUD_SESSION_PARTITION,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      },
+    }));
+
+    win.webContents.on('did-create-window', (childWin) => {
+      childWin.webContents.setUserAgent(cleanUa);
+    });
+
+    let probeTimer: NodeJS.Timeout | null = null;
+    let pollTimer: NodeJS.Timeout | null = null;
+    let completed = false;
+    let probing = false;
+
+    const runProbe = () => {
+      if (completed || probing || win.isDestroyed()) return;
+      probing = true;
+      const currentUrl = win.webContents.getURL();
+      void callbacks
+        .onCheckLogin(currentUrl)
+        .then((ok) => {
+          if (ok && !completed && !win.isDestroyed()) {
+            completed = true;
+            win.close();
+          }
+        })
+        .finally(() => {
+          probing = false;
+        });
+    };
+
+    const scheduleCheck = () => {
+      if (completed || win.isDestroyed()) return;
+      if (probeTimer) clearTimeout(probeTimer);
+      probeTimer = setTimeout(runProbe, 600);
+    };
+
+    win.webContents.on('did-finish-load', scheduleCheck);
+    win.webContents.on('did-navigate-in-page', scheduleCheck);
+    pollTimer = setInterval(runProbe, 3_000);
+
+    win.once('ready-to-show', () => {
+      if (!win.isDestroyed()) {
+        win.show();
+        win.focus();
+      }
+    });
+
+    win.on('closed', () => {
+      if (probeTimer) clearTimeout(probeTimer);
+      if (pollTimer) clearInterval(pollTimer);
+      this.cloudLoginWindow = null;
+      if (
+        process.platform === 'darwin' &&
+        (!this.mainWindow || this.mainWindow.isDestroyed()) &&
+        (!this.onboardingWindow || this.onboardingWindow.isDestroyed())
+      ) {
+        app.dock?.hide();
+      }
+      if (!completed) {
+        callbacks.onClosed();
+      }
+    });
+
+    void win.loadURL(targetUrl);
+    this.cloudLoginWindow = win;
+    return win;
+  }
+
   destroyAll(): void {
+    if (this.cloudLoginWindow && !this.cloudLoginWindow.isDestroyed()) {
+      this.cloudLoginWindow.destroy();
+    }
     for (const win of this.getAllWindows()) {
       win.destroy();
     }

@@ -88,6 +88,7 @@ export const MainWindowView: React.FC = () => {
             state={state}
             section={settingsSection}
             onSelectSection={setSettingsSection}
+            nowMs={nowMs}
           />
         )}
       </div>

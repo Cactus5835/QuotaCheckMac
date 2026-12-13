@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { BarChart3, Power, RefreshCw, Settings } from 'lucide-react';
+import { BarChart3, Cloud, LogIn, Power, RefreshCw, Settings, Upload } from 'lucide-react';
 import {
   authSourceBadgeLabel,
   formatRelativeAge,
@@ -262,7 +262,7 @@ export const PopoverView: React.FC = () => {
     );
   }
 
-  const { settings, resolvedLanguage: lang, providers, isRefreshing } = state;
+  const { settings, resolvedLanguage: lang, providers, cloudSync, isRefreshing } = state;
   const visibleIds = settings.serviceOrder.filter((id) => {
     const cfg = settings.providers[id];
     return Boolean(cfg?.enabled && cfg.popover);
@@ -292,6 +292,38 @@ export const PopoverView: React.FC = () => {
       : headerStatus.health === 'stale'
         ? 'var(--status-low)'
         : 'var(--status-empty)';
+
+  const cloudConfigured = cloudSync.sessionAvailable || cloudSync.manualCookieConfigured;
+  const cloudExpired = cloudSync.pausedForAuth || cloudSync.authStatus === 'expired';
+  const cloudDotColor = !settings.cloudSync.enabled
+    ? 'var(--text-tertiary)'
+    : cloudSync.syncing
+      ? 'var(--accent)'
+      : cloudExpired
+        ? 'var(--status-empty)'
+        : cloudSync.authStatus === 'error' || Boolean(cloudSync.lastError)
+          ? 'var(--status-low)'
+          : cloudSync.authStatus === 'connected'
+            ? 'var(--status-live)'
+            : 'var(--text-tertiary)';
+
+  let cloudFooterLabel: string;
+  if (!settings.cloudSync.enabled) {
+    cloudFooterLabel = tr(lang, 'Cloud Sync off', '云端同步未开启');
+  } else if (cloudSync.syncing) {
+    cloudFooterLabel = tr(lang, 'Syncing to cloud…', '正在同步云端…');
+  } else if (cloudExpired) {
+    cloudFooterLabel = tr(lang, 'Cloud sign-in expired', '云端登录已过期');
+  } else if (!cloudConfigured || cloudSync.authStatus === 'signedOut') {
+    cloudFooterLabel = tr(lang, 'Cloud not signed in', '云端未登录');
+  } else if (cloudSync.lastError) {
+    cloudFooterLabel = tr(lang, 'Cloud sync issue', '云端同步异常');
+  } else if (cloudSync.lastSyncedAt) {
+    const cloudAge = formatRelativeAge(Date.parse(cloudSync.lastSyncedAt), lang, nowMs);
+    cloudFooterLabel = tr(lang, `Cloud · ${cloudAge}`, `云端 · ${cloudAge}同步`);
+  } else {
+    cloudFooterLabel = tr(lang, 'Cloud connected', '云端已连接');
+  }
 
   return (
     <div className="popover-shell" ref={rootRef}>
@@ -379,6 +411,44 @@ export const PopoverView: React.FC = () => {
             />
           ))
         )}
+      </div>
+
+      <div className="popover-footer">
+        <button
+          className="popover-cloud-status"
+          title={cloudSync.lastError || tr(lang, 'Open Cloud Sync Settings', '打开云端同步设置')}
+          onClick={() => void window.quotaCheck.openMainWindow('settings', 'cloud')}
+        >
+          <span
+            className="cloud-dot"
+            style={{ backgroundColor: cloudDotColor }}
+          />
+          <Cloud size={12} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
+          <span className="truncate">{cloudFooterLabel}</span>
+        </button>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+          {(cloudExpired || (settings.cloudSync.enabled && !cloudConfigured)) && (
+            <button
+              className="btn btn-sm"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              onClick={() => void window.quotaCheck.openCloudLogin()}
+            >
+              <LogIn size={11} />
+              {tr(lang, 'Sign in', '登录')}
+            </button>
+          )}
+          {settings.cloudSync.enabled && cloudConfigured && !cloudExpired && (
+            <button
+              className="icon-btn"
+              disabled={cloudSync.syncing}
+              title={tr(lang, 'Sync to Cloud Now', '立即推送到云端')}
+              onClick={() => void window.quotaCheck.syncCloudNow()}
+            >
+              <Upload size={12} className={cloudSync.syncing ? 'spin' : undefined} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

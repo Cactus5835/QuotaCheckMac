@@ -22,6 +22,11 @@ export interface StoredManualCredential {
   updatedAt: string;
 }
 
+export interface StoredCloudCookie {
+  cookie: string;
+  updatedAt: string;
+}
+
 interface VaultEntryEnvelope {
   encoding: 'safeStorage' | 'plain';
   payload: string;
@@ -31,6 +36,7 @@ interface VaultFile {
   version: number;
   oauth: Partial<Record<ProviderId, VaultEntryEnvelope>>;
   manual: Partial<Record<ProviderId, VaultEntryEnvelope>>;
+  cloudCookie?: VaultEntryEnvelope;
 }
 
 export interface EncryptionBackend {
@@ -79,7 +85,12 @@ export class OAuthVaultStore {
     const saved = readJsonSafe<VaultFile>(this.filePath);
     this.file =
       saved && saved.version === 1
-        ? { version: 1, oauth: saved.oauth ?? {}, manual: saved.manual ?? {} }
+        ? {
+            version: 1,
+            oauth: saved.oauth ?? {},
+            manual: saved.manual ?? {},
+            cloudCookie: saved.cloudCookie,
+          }
         : { version: 1, oauth: {}, manual: {} };
   }
 
@@ -115,6 +126,26 @@ export class OAuthVaultStore {
   deleteManual(provider: ProviderId): void {
     if (this.file.manual[provider]) {
       delete this.file.manual[provider];
+      this.save();
+    }
+  }
+
+  getCloudCookie(): StoredCloudCookie | undefined {
+    if (!this.file.cloudCookie) return undefined;
+    return this.decode<StoredCloudCookie>(this.file.cloudCookie);
+  }
+
+  setCloudCookie(cookie: string): void {
+    this.file.cloudCookie = this.encode({
+      cookie,
+      updatedAt: new Date().toISOString(),
+    });
+    this.save();
+  }
+
+  deleteCloudCookie(): void {
+    if (this.file.cloudCookie) {
+      delete this.file.cloudCookie;
       this.save();
     }
   }

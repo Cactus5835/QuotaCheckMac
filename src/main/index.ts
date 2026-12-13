@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -14,6 +15,7 @@ import {
 import type {
   AppSettings,
   AppStatePayload,
+  CloudSyncProviderId,
   FloatingHudPosition,
   GlobalProxyConfig,
   MainTab,
@@ -159,6 +161,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle('net:test-proxy', (_e, proxy: GlobalProxyConfig) =>
     appState?.testProxy(proxy)
   );
+  ipcMain.handle('cloud:open-login', () => appState?.openCloudLogin());
+  ipcMain.handle('cloud:logout-session', () => appState?.logoutCloudSession());
+  ipcMain.handle('cloud:save-cookie', (_e, cookie: string) => appState?.saveCloudCookie(cookie));
+  ipcMain.handle('cloud:clear-cookie', () => appState?.clearCloudCookie());
+  ipcMain.handle('cloud:test-connection', () => appState?.testCloudConnection());
+  ipcMain.handle('cloud:sync-now', (_e, provider?: CloudSyncProviderId) =>
+    appState?.syncCloudNow(provider)
+  );
+  ipcMain.handle('cloud:clear-snapshots', () => appState?.clearCloudSnapshots());
   ipcMain.handle('window:open-main', (_e, tab: MainTab, section?: SettingsSection) => {
     appState?.setNavigation(tab, section);
     windowManager?.openMainWindow();
@@ -248,11 +259,14 @@ void app.whenReady().then(async () => {
     getSystemDarkMode: () => nativeTheme.shouldUseDarkColors,
     getAppVersion: () => app.getVersion(),
     openExternal: (url) => shell.openExternal(url),
-    sendNotification: (title, body) => {
+    openCloudLoginWindow: (targetUrl, callbacks) => {
+      windowManager?.openCloudLoginWindow(targetUrl, callbacks);
+    },
+    sendNotification: (title, body, target) => {
       if (Notification.isSupported()) {
         const notif = new Notification({ title, body });
         notif.on('click', () => {
-          appState?.setNavigation('history');
+          appState?.setNavigation(target?.tab ?? 'history', target?.section);
           windowManager?.openMainWindow();
         });
         notif.show();
@@ -343,7 +357,7 @@ void app.whenReady().then(async () => {
       const traySize = trayManager.getLastRenderedSize();
       const trayBounds = trayManager.getBounds();
 
-      appState.setNavigation('settings', 'services');
+      appState.setNavigation('settings', 'cloud');
       const mainWin = windowManager.openMainWindow();
       const mainInfo = await checkWindow('main', mainWin);
 
@@ -360,6 +374,111 @@ void app.whenReady().then(async () => {
       const onboardingInfo = await checkWindow('onboarding', onboardingWin);
       windowManager.closeOnboarding();
 
+      // Verify real Electron Chromium wire headers for Cloud Sync (GET/POST/DELETE + Cookie + Origin + X-QuotaCheck)
+      const wireCheck = await new Promise<{
+        ok: boolean;
+        methods: string[];
+        originMatched: boolean;
+        cookieMatched: boolean;
+        quotaHeaderMatched: boolean;
+        noLeakedInternalHeaders: boolean;
+      }>((resolve) => {
+        const seen: Array<{ method: string; headers: http.IncomingHttpHeaders; body: string }> = [];
+        const server = http.createServer((req, res) => {
+          let body = '';
+          req.on('data', (chunk) => {
+            body += String(chunk);
+          });
+          req.on('end', () => {
+            seen.push({ method: req.method || '', headers: req.headers, body });
+            if (req.url === '/api/quota' && req.method === 'GET') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ records: [] }));
+              return;
+            }
+            if (req.url === '/api/quota' && req.method === 'POST') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: true }));
+              return;
+            }
+            if (req.url === '/api/quota' && req.method === 'DELETE') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ at: Date.now() }));
+              return;
+            }
+            res.writeHead(404);
+            res.end('{}');
+          });
+        });
+
+        server.listen(0, '127.0.0.1', async () => {
+          try {
+            const addr = server.address();
+            const port = typeof addr === 'object' && addr ? addr.port : 0;
+            const origin = `http://127.0.0.1:${port}`;
+            appState!.updateSettings({
+              cloudSync: {
+                ...appState!.settingsStore.get().cloudSync,
+                enabled: true,
+                baseUrl: origin,
+              },
+            });
+            await appState!.saveCloudCookie('session_test=abc123');
+            await appState!.cloudSync.onProviderSnapshotUpdated('codex', {
+              provider: 'codex',
+              primaryLimit: {
+                id: 'five-hour',
+                kind: 'fiveHour',
+                displayName: '5HOUR',
+                window: { usedPercent: 25, remainingPercent: 75 },
+              },
+              auxiliaryLimits: [],
+              modelLimits: [],
+              fetchedAt: new Date().toISOString(),
+            });
+            await appState!.clearCloudSnapshots();
+
+            const postReq = seen.find((s) => s.method === 'POST');
+            const delReq = seen.find((s) => s.method === 'DELETE');
+            const originMatched =
+              postReq?.headers.origin === origin && delReq?.headers.origin === origin;
+            const cookieMatched = seen.every((s) => s.headers.cookie === 'session_test=abc123');
+            const quotaHeaderMatched =
+              postReq?.headers['x-quotacheck'] === '1' &&
+              delReq?.headers['x-quotacheck'] === '1' &&
+              String(postReq?.headers['content-type'] || '').includes('application/json');
+            const noLeakedInternalHeaders = seen.every(
+              (s) => !('x-qc-origin' in s.headers) && !('x-qc-cookie' in s.headers)
+            );
+            resolve({
+              ok:
+                seen.length >= 3 &&
+                originMatched &&
+                cookieMatched &&
+                quotaHeaderMatched &&
+                noLeakedInternalHeaders,
+              methods: seen.map((s) => s.method),
+              originMatched,
+              cookieMatched,
+              quotaHeaderMatched,
+              noLeakedInternalHeaders,
+            });
+          } catch (err) {
+            errors.push(`cloud wireCheck error: ${String(err)}`);
+            resolve({
+              ok: false,
+              methods: [],
+              originMatched: false,
+              cookieMatched: false,
+              quotaHeaderMatched: false,
+              noLeakedInternalHeaders: false,
+            });
+          } finally {
+            server.close();
+          }
+        });
+      });
+
       const summary = {
         ok:
           errors.length === 0 &&
@@ -370,6 +489,7 @@ void app.whenReady().then(async () => {
           Boolean(hudInfo?.hasBridge) &&
           onboardingInfo.hasBridge &&
           onboardingInfo.textLen > 0 &&
+          wireCheck.ok &&
           (process.platform !== 'darwin' || Boolean(traySize && traySize.width > 0)),
         platform: process.platform,
         traySize,
@@ -378,6 +498,7 @@ void app.whenReady().then(async () => {
         mainInfo,
         hudInfo,
         onboardingInfo,
+        wireCheck,
         errors,
       };
       console.log('QUOTACHECK_SMOKE_RESULT=' + JSON.stringify(summary));

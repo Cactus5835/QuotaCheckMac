@@ -9,16 +9,19 @@ import type {
 
 export interface HttpRequestOptions {
   url: string;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  redirect?: 'follow' | 'manual';
 }
 
 export interface HttpResponseResult {
   status: number;
   bodyText: string;
   headers: Record<string, string>;
+  redirected?: boolean;
+  finalUrl?: string;
 }
 
 export type FetchLike = (
@@ -26,6 +29,8 @@ export type FetchLike = (
   init?: RequestInit
 ) => Promise<{
   status: number;
+  redirected?: boolean;
+  url?: string;
   text: () => Promise<string>;
   headers: { forEach: (cb: (val: string, key: string) => void) => void };
 }>;
@@ -188,6 +193,7 @@ export class UnifiedNetworkClient {
         method: options.method ?? 'GET',
         headers: options.headers,
         body: options.body,
+        redirect: options.redirect,
         signal: controller.signal,
       });
       const bodyText = await res.text();
@@ -199,6 +205,8 @@ export class UnifiedNetworkClient {
         status: res.status,
         bodyText,
         headers,
+        redirected: res.redirected,
+        finalUrl: res.url,
       };
     } finally {
       clearTimeout(timer);
@@ -242,6 +250,26 @@ export class UnifiedNetworkClient {
       if (electron?.session && typeof electron.session.fromPartition === 'function') {
         if (!this.electronNetSession) {
           this.electronNetSession = electron.session.fromPartition('quotacheck-network');
+          // Ensure explicit Origin / Cookie headers passed by cloud sync are preserved on wire
+          this.electronNetSession.webRequest.onBeforeSendHeaders((details, callback) => {
+            const reqHeaders = { ...details.requestHeaders };
+            const overrideOrigin =
+              reqHeaders['X-QuotaCheck-Origin'] ?? reqHeaders['x-quotacheck-origin'];
+            if (overrideOrigin) {
+              reqHeaders.Origin = overrideOrigin;
+              reqHeaders.Referer = `${overrideOrigin}/`;
+              delete reqHeaders['X-QuotaCheck-Origin'];
+              delete reqHeaders['x-quotacheck-origin'];
+            }
+            const overrideCookie =
+              reqHeaders['X-QuotaCheck-Cookie'] ?? reqHeaders['x-quotacheck-cookie'];
+            if (overrideCookie) {
+              reqHeaders.Cookie = overrideCookie;
+              delete reqHeaders['X-QuotaCheck-Cookie'];
+              delete reqHeaders['x-quotacheck-cookie'];
+            }
+            callback({ requestHeaders: reqHeaders });
+          });
         }
         const proxyKey =
           resolution.kind === 'proxy' ? `proxy:${resolution.url}` : 'system';

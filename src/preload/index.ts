@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppSettings,
   AppStatePayload,
+  CloudSyncProviderId,
   FloatingHudPosition,
   GlobalProxyConfig,
   MainTab,
@@ -40,6 +41,13 @@ const api: QuotaCheckBridge & { resizePopover: (height: number) => void } = {
   clearManualCredential: (provider: ProviderId) =>
     ipcRenderer.invoke('cred:clear-manual', provider),
   testProxy: (proxy: GlobalProxyConfig) => ipcRenderer.invoke('net:test-proxy', proxy),
+  openCloudLogin: () => ipcRenderer.invoke('cloud:open-login'),
+  logoutCloudSession: () => ipcRenderer.invoke('cloud:logout-session'),
+  saveCloudCookie: (cookie: string) => ipcRenderer.invoke('cloud:save-cookie', cookie),
+  clearCloudCookie: () => ipcRenderer.invoke('cloud:clear-cookie'),
+  testCloudConnection: () => ipcRenderer.invoke('cloud:test-connection'),
+  syncCloudNow: (provider?: CloudSyncProviderId) => ipcRenderer.invoke('cloud:sync-now', provider),
+  clearCloudSnapshots: () => ipcRenderer.invoke('cloud:clear-snapshots'),
   openMainWindow: (tab: MainTab, section?: SettingsSection) =>
     ipcRenderer.invoke('window:open-main', tab, section),
   hidePopover: () => ipcRenderer.invoke('window:hide-popover'),

@@ -1,6 +1,6 @@
 # QuotaCheck
 
-Cross-platform AI subscription quota monitor modeled after `cc-bar`, built with **Electron + React + TypeScript + Vite** for **macOS, Windows, and Linux**.
+Cross-platform AI subscription quota monitor modeled after [**cc-bar**](https://github.com/nanvon/cc-bar), built with **Electron + React + TypeScript + Vite** for **macOS, Windows, and Linux**.
 
 ## Highlights
 
@@ -15,6 +15,7 @@ Cross-platform AI subscription quota monitor modeled after `cc-bar`, built with 
   - **OpenCode Go** — Local OpenCode / Pi / `OPENCODE_API_KEY` scan + Encrypted manual API Key
 - **Local-First, OAuth Fallback**: Defaults to `Auto (Local First)` per service, seamlessly falling back to in-app OAuth / encrypted credentials when local sign-in is absent or expired, with manual per-service override (`Auto` / `Local Only` / `OAuth Only`).
 - **Unified Global Proxy**: One clean System / Manual (HTTP or SOCKS5) proxy shared by all services including Claude — no dedicated Claude proxy routing.
+- **Cloud Snapshot Sync (`/api/quota`)**: Push fresh local quota snapshots for the 4 API-supported services (Codex `#0`, Antigravity `#1`, Command Code `#2`, GitHub Copilot `#3`) to your private QuotaCheck cloud dashboard via an isolated embedded Electron login session (`persist:quotacheck-cloud`) with encrypted manual Cookie fallback, incremental change push + heartbeat throttling, remote status inspection (`GET`), double-confirmed cloud wipe (`DELETE`), and deduplicated session-expiry alerts.
 - **Desktop Floating HUD & 15-Day Quota History**: Always-on-top edge-snapping HUD pill, low-quota OS notifications (once per reset cycle), local 15-day quota timeline charts, screenshot privacy mode, bilingual `zh` / `en` UI, and redacted diagnostic logs.
 
 ## Scripts
@@ -32,3 +33,7 @@ npm run package:linux # Package Linux AppImage/DEB via electron-builder
 ```
 
 > **Note for Node.js 26+ users**: If `electron`'s postinstall `extract-zip` step leaves `node_modules/electron/path.txt` missing on Node 26+, run `bun node_modules/electron/install.js` (or install with Node 20/22 LTS) to extract the cached Electron binary cleanly.
+
+## Upstream & Acknowledgments
+
+- [**cc-bar**](https://github.com/nanvon/cc-bar) — Primary upstream project (macOS native SwiftUI AI quota monitor, MIT License). QuotaCheck adapts its visual design, macOS menu bar experience, floating HUD, 15-day quota history, provider parsers, and credential safety principles into a cross-platform Electron app with Local-First + OAuth fallback support.
