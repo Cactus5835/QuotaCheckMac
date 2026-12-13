@@ -1,0 +1,30 @@
+# Reference files in workspace (kept locally, not tracked)
+cc-bar/
+quotaflow.py
+
+# Dependencies & caches
+node_modules/
+.vite/
+.cache/
+*.tsbuildinfo
+
+# Build & packaging outputs
+dist/
+dist-electron/
+release/
+out/
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/

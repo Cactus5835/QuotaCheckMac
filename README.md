@@ -1,0 +1,34 @@
+# QuotaCheck
+
+Cross-platform AI subscription quota monitor modeled after `cc-bar`, built with **Electron + React + TypeScript + Vite** for **macOS, Windows, and Linux**.
+
+## Highlights
+
+- **macOS Status Bar & Cross-Platform System Tray**: Renders crisp `@2x` Retina monochrome template badges (`<logo> <remaining%>`) directly in the macOS menu bar adapting to light/dark appearances, plus tray icon, live tooltip, and anchored Popover on Windows & Linux.
+- **7 Supported AI Subscription Providers**:
+  - **Codex (OpenAI)** — Local `~/.codex/auth.json` (OAuth with 3-layer safe refresh / PAT) + `codex app-server` CLI fallback + In-app OpenAI PKCE OAuth
+  - **Claude Code (Anthropic)** — Strictly read-only local CLI (`~/.claude/.credentials.json` / Keychain) & Claude Desktop token borrow + Independent in-app Anthropic PKCE OAuth (auto-refreshable without logging out local CLI)
+  - **Antigravity (Google)** — Official `agy` CLI low-frequency reader (`agy usage --json` / `agy -p "/usage"`), never extracts Google secrets
+  - **Cursor** — Cross-platform read-only `state.vscdb` (incl. safeStorage decryption) + WorkOS browser PKCE login / Cookie import
+  - **GitHub Copilot** — Local `gh` CLI / `hosts.yml` / `GH_TOKEN` + GitHub OAuth Device Flow + PAT fallback
+  - **Command Code** — Local 4-level scan + `cmd status --json` fallback + Encrypted manual API Key
+  - **OpenCode Go** — Local OpenCode / Pi / `OPENCODE_API_KEY` scan + Encrypted manual API Key
+- **Local-First, OAuth Fallback**: Defaults to `Auto (Local First)` per service, seamlessly falling back to in-app OAuth / encrypted credentials when local sign-in is absent or expired, with manual per-service override (`Auto` / `Local Only` / `OAuth Only`).
+- **Unified Global Proxy**: One clean System / Manual (HTTP or SOCKS5) proxy shared by all services including Claude — no dedicated Claude proxy routing.
+- **Desktop Floating HUD & 15-Day Quota History**: Always-on-top edge-snapping HUD pill, low-quota OS notifications (once per reset cycle), local 15-day quota timeline charts, screenshot privacy mode, bilingual `zh` / `en` UI, and redacted diagnostic logs.
+
+## Scripts
+
+```bash
+npm install          # Install dependencies
+npm run typecheck    # TypeScript check for main, preload, shared, renderer
+npm test             # Run Vitest automated test suite
+npm run build        # Compile main/preload + Vite renderer bundle
+npm run start        # Build & launch Electron app locally
+npm run dev          # Hot-reload Vite + Electron dev mode
+npm run package:mac  # Package macOS DMG/ZIP via electron-builder
+npm run package:win  # Package Windows installer/portable via electron-builder
+npm run package:linux # Package Linux AppImage/DEB via electron-builder
+```
+
+> **Note for Node.js 26+ users**: If `electron`'s postinstall `extract-zip` step leaves `node_modules/electron/path.txt` missing on Node 26+, run `bun node_modules/electron/install.js` (or install with Node 20/22 LTS) to extract the cached Electron binary cleanly.

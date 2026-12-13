@@ -1,0 +1,33 @@
+appId: com.quotacheck.app
+productName: QuotaCheck
+copyright: Copyright © 2026 QuotaCheck
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraMetadata:
+  main: dist-electron/main/index.js
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+    - zip
+  extendInfo:
+    LSUIElement: true
+    NSAppTransportSecurity:
+      NSAllowsArbitraryLoads: false
+win:
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  category: Development
+  target:
+    - AppImage
+    - deb

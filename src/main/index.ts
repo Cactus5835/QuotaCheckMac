@@ -1,0 +1,398 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  app,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  Notification,
+  powerMonitor,
+  shell,
+} from 'electron';
+import type {
+  AppSettings,
+  AppStatePayload,
+  FloatingHudPosition,
+  GlobalProxyConfig,
+  MainTab,
+  ProviderDisplayConfig,
+  ProviderId,
+  SettingsSection,
+} from '../shared/types';
+import { AppStateController } from './app-state';
+import { TrayManager } from './tray';
+import { resolveDistHtmlPath, WindowManager } from './windows';
+
+if (process.env.QUOTACHECK_SMOKE_TEST === '1') {
+  const smokeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quotacheck-smoke-'));
+  app.setPath('userData', smokeDir);
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
+let appState: AppStateController | null = null;
+let trayManager: TrayManager | null = null;
+let windowManager: WindowManager | null = null;
+
+function syncHudAndTray(payload: AppStatePayload): void {
+  if (trayManager) {
+    void trayManager.update(payload);
+  }
+  if (windowManager) {
+    const hudRows = payload.settings.serviceOrder.filter((id) => {
+      const cfg = payload.settings.providers[id];
+      return Boolean(cfg?.enabled && cfg.floatingHud);
+    }).length;
+    windowManager.syncFloatingHud(
+      payload.settings.floatingHudEnabled,
+      hudRows,
+      payload.settings.floatingHudPosition
+    );
+  }
+}
+
+function broadcastState(payload: AppStatePayload): void {
+  syncHudAndTray(payload);
+  if (!windowManager) return;
+  for (const win of windowManager.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send('app:state-changed', payload);
+    }
+  }
+}
+
+function setupAppMenu(): void {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            label: 'QuotaCheck',
+            submenu: [
+              { role: 'about' as const },
+              { type: 'separator' as const },
+              {
+                label: 'Settings…',
+                accelerator: 'CmdOrCtrl+,',
+                click: () => {
+                  appState?.setNavigation('settings');
+                  windowManager?.openMainWindow();
+                },
+              },
+              {
+                label: 'Quota History',
+                accelerator: 'CmdOrCtrl+1',
+                click: () => {
+                  appState?.setNavigation('history');
+                  windowManager?.openMainWindow();
+                },
+              },
+              {
+                label: 'Refresh Now',
+                accelerator: 'CmdOrCtrl+R',
+                click: () => {
+                  void appState?.refreshNow();
+                },
+              },
+              { type: 'separator' as const },
+              { role: 'quit' as const },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [{ role: 'minimize' }, { role: 'close' }],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('app:get-state', () => appState?.getPayload());
+  ipcMain.handle('app:refresh-now', (_e, provider?: ProviderId) =>
+    appState?.refreshNow(provider)
+  );
+  ipcMain.handle('app:update-settings', (_e, patch: Partial<AppSettings>) =>
+    appState?.updateSettings(patch)
+  );
+  ipcMain.handle(
+    'app:update-provider-config',
+    (_e, provider: ProviderId, patch: Partial<ProviderDisplayConfig>) =>
+      appState?.updateProviderConfig(provider, patch)
+  );
+  ipcMain.handle('app:reorder-services', (_e, newOrder: ProviderId[]) =>
+    appState?.reorderServices(newOrder)
+  );
+  ipcMain.handle('oauth:start', (_e, provider: ProviderId) => appState?.startOAuth(provider));
+  ipcMain.handle('oauth:submit-code', (_e, provider: ProviderId, codeOrUrl: string) =>
+    appState?.submitOAuthCode(provider, codeOrUrl)
+  );
+  ipcMain.handle('oauth:cancel', (_e, provider: ProviderId) => appState?.cancelOAuth(provider));
+  ipcMain.handle('oauth:disconnect', (_e, provider: ProviderId) =>
+    appState?.disconnectOAuth(provider)
+  );
+  ipcMain.handle(
+    'cred:save-manual',
+    (_e, provider: ProviderId, value: string, kind?: 'apiKey' | 'cookie' | 'token') =>
+      appState?.saveManualCredential(provider, value, kind)
+  );
+  ipcMain.handle('cred:clear-manual', (_e, provider: ProviderId) =>
+    appState?.clearManualCredential(provider)
+  );
+  ipcMain.handle('net:test-proxy', (_e, proxy: GlobalProxyConfig) =>
+    appState?.testProxy(proxy)
+  );
+  ipcMain.handle('window:open-main', (_e, tab: MainTab, section?: SettingsSection) => {
+    appState?.setNavigation(tab, section);
+    windowManager?.openMainWindow();
+  });
+  ipcMain.handle('window:hide-popover', () => {
+    windowManager?.hidePopover();
+  });
+  ipcMain.handle('window:set-hud-pos', (_e, pos: FloatingHudPosition) => {
+    appState?.updateSettings({ floatingHudPosition: pos });
+  });
+  ipcMain.on('window:resize-popover', (_e, height: number) => {
+    if (typeof height === 'number' && Number.isFinite(height)) {
+      windowManager?.resizePopoverHeight(height);
+    }
+  });
+  ipcMain.handle('app:open-external', async (_e, url: string) => {
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      await shell.openExternal(url);
+    }
+  });
+  ipcMain.handle('app:launch-agy-login', () => appState?.launchAgyLogin());
+  ipcMain.handle('app:complete-onboarding', () => {
+    appState?.updateSettings({ onboardingCompleted: true });
+    windowManager?.closeOnboarding();
+  });
+  ipcMain.handle('diag:get', () => appState?.getDiagnostics() ?? []);
+  ipcMain.handle('diag:export', async () => {
+    if (!appState) return { ok: false, error: 'Not ready' };
+    try {
+      const report = appState.formatDiagnosticReport();
+      const result = await dialog.showSaveDialog({
+        title: 'Export Redacted Diagnostics',
+        defaultPath: path.join(app.getPath('desktop'), 'quotacheck-diagnostics.txt'),
+        filters: [{ name: 'Text Log', extensions: ['txt', 'log'] }],
+      });
+      if (result.canceled || !result.filePath) {
+        return { ok: false };
+      }
+      fs.writeFileSync(result.filePath, report, 'utf8');
+      return { ok: true, filePath: result.filePath };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle('app:quit', () => {
+    app.quit();
+  });
+}
+
+app.on('second-instance', () => {
+  appState?.setNavigation('history');
+  windowManager?.openMainWindow();
+});
+
+app.on('activate', () => {
+  appState?.setNavigation('history');
+  windowManager?.openMainWindow();
+});
+
+app.on('window-all-closed', () => {
+  // Stay resident in status bar / system tray across macOS, Windows, and Linux
+});
+
+app.on('before-quit', () => {
+  appState?.shutdown();
+  trayManager?.destroy();
+  windowManager?.destroyAll();
+});
+
+void app.whenReady().then(async () => {
+  if (process.platform === 'darwin') {
+    app.dock?.hide();
+  }
+
+  setupAppMenu();
+  registerIpcHandlers();
+
+  const dataDir = path.join(app.getPath('userData'), 'QuotaCheckData');
+  const preloadPath = path.join(__dirname, '..', 'preload', 'index.js');
+  const devServerUrl =
+    process.env.VITE_DEV_SERVER_URL ||
+    (process.argv.includes('--dev') ? 'http://localhost:5173' : undefined);
+  const distHtmlPath = resolveDistHtmlPath();
+
+  appState = new AppStateController(dataDir, {
+    getSystemLocale: () => app.getLocale(),
+    getSystemDarkMode: () => nativeTheme.shouldUseDarkColors,
+    getAppVersion: () => app.getVersion(),
+    openExternal: (url) => shell.openExternal(url),
+    sendNotification: (title, body) => {
+      if (Notification.isSupported()) {
+        const notif = new Notification({ title, body });
+        notif.on('click', () => {
+          appState?.setNavigation('history');
+          windowManager?.openMainWindow();
+        });
+        notif.show();
+      }
+    },
+    setLaunchAtLogin: (enabled) => {
+      try {
+        app.setLoginItemSettings({ openAtLogin: enabled });
+      } catch {
+        // Not supported on some Linux environments
+      }
+    },
+    onStateBroadcast: broadcastState,
+  });
+
+  trayManager = new TrayManager({
+    onTogglePopover: () => windowManager?.togglePopover(),
+    onRefresh: () => void appState?.refreshNow(),
+    onOpenHistory: () => {
+      appState?.setNavigation('history');
+      windowManager?.openMainWindow();
+    },
+    onOpenSettings: () => {
+      appState?.setNavigation('settings');
+      windowManager?.openMainWindow();
+    },
+    onToggleHud: () => {
+      const cur = appState?.settingsStore.get().floatingHudEnabled ?? false;
+      appState?.updateSettings({ floatingHudEnabled: !cur });
+    },
+    onQuit: () => app.quit(),
+  });
+
+  windowManager = new WindowManager({
+    preloadPath,
+    devServerUrl,
+    distHtmlPath,
+    getTrayBounds: () => trayManager?.getBounds() ?? { x: 0, y: 0, width: 24, height: 24 },
+    onHudMoved: (pos) => {
+      appState?.updateSettings({ floatingHudPosition: pos });
+    },
+  });
+
+  trayManager.init();
+  windowManager.ensurePopover();
+
+  powerMonitor.on('suspend', () => appState?.scheduler.onSystemSuspend());
+  powerMonitor.on('resume', () => appState?.scheduler.onSystemResume());
+  powerMonitor.on('lock-screen', () => appState?.scheduler.onScreenLock());
+  powerMonitor.on('unlock-screen', () => appState?.scheduler.onScreenUnlock());
+  nativeTheme.on('updated', () => appState?.broadcast());
+
+  await appState.bootstrap();
+
+  if (process.env.QUOTACHECK_SMOKE_TEST === '1') {
+    const errors: string[] = [];
+    const checkWindow = async (label: string, win: Electron.BrowserWindow) => {
+      win.webContents.on('console-message', (details) => {
+        const level = details.level;
+        if (level === 'warning' || level === 'error') {
+          errors.push(`${label} console(${level}): ${details.message}`);
+        }
+      });
+      win.webContents.on('render-process-gone', (_e, details) => {
+        errors.push(`${label} render-process-gone: ${details.reason}`);
+      });
+      if (win.webContents.isLoading()) {
+        await new Promise<void>((resolve) => win.webContents.once('did-finish-load', () => resolve()));
+      }
+      // Allow React mount + IPC state load
+      await new Promise((r) => setTimeout(r, 700));
+      const info = (await win.webContents.executeJavaScript(`({
+        hasBridge: typeof window.quotaCheck === 'object',
+        textLen: (document.body.innerText || '').trim().length,
+        title: document.title,
+        route: document.body.getAttribute('data-route'),
+        theme: document.documentElement.getAttribute('data-theme')
+      })`)) as { hasBridge: boolean; textLen: number; title: string; route: string; theme: string };
+      return info;
+    };
+
+    try {
+      const popoverWin = windowManager.ensurePopover();
+      const popoverInfo = await checkWindow('popover', popoverWin);
+
+      // Wait briefly for macOS status bar SVG->PNG @2x rasterization to finish
+      await new Promise((r) => setTimeout(r, 600));
+      const traySize = trayManager.getLastRenderedSize();
+      const trayBounds = trayManager.getBounds();
+
+      appState.setNavigation('settings', 'services');
+      const mainWin = windowManager.openMainWindow();
+      const mainInfo = await checkWindow('main', mainWin);
+
+      // Enable HUD temporarily to verify Floating HUD window renders cleanly
+      appState.updateSettings({ floatingHudEnabled: true });
+      await new Promise((r) => setTimeout(r, 700));
+      const hudWins = windowManager
+        .getAllWindows()
+        .filter((w) => w !== popoverWin && w !== mainWin);
+      const hudInfo = hudWins[0] ? await checkWindow('hud', hudWins[0]) : null;
+
+      // Verify Onboarding window renders cleanly too
+      const onboardingWin = windowManager.openOnboardingWindow();
+      const onboardingInfo = await checkWindow('onboarding', onboardingWin);
+      windowManager.closeOnboarding();
+
+      const summary = {
+        ok:
+          errors.length === 0 &&
+          popoverInfo.hasBridge &&
+          popoverInfo.textLen > 0 &&
+          mainInfo.hasBridge &&
+          mainInfo.textLen > 0 &&
+          Boolean(hudInfo?.hasBridge) &&
+          onboardingInfo.hasBridge &&
+          onboardingInfo.textLen > 0 &&
+          (process.platform !== 'darwin' || Boolean(traySize && traySize.width > 0)),
+        platform: process.platform,
+        traySize,
+        trayBounds,
+        popoverInfo,
+        mainInfo,
+        hudInfo,
+        onboardingInfo,
+        errors,
+      };
+      console.log('QUOTACHECK_SMOKE_RESULT=' + JSON.stringify(summary));
+      app.exit(summary.ok ? 0 : 1);
+    } catch (err) {
+      console.error('QUOTACHECK_SMOKE_ERROR=', err);
+      app.exit(1);
+    }
+    return;
+  }
+
+  if (
+    !appState.settingsStore.get().onboardingCompleted &&
+    process.env.QUOTACHECK_SKIP_ONBOARDING !== '1'
+  ) {
+    windowManager.openOnboardingWindow();
+  }
+});
