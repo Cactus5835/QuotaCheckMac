@@ -639,7 +639,7 @@ export class AppStateController {
       return { ok: false, error: urlInfo.error };
     }
     try {
-      await this.hooks.openExternal(urlInfo.baseUrl);
+      await this.hooks.openExternal(urlInfo.loginUrl);
     } catch (err) {
       return {
         ok: false,

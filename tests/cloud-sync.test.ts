@@ -82,15 +82,21 @@ describe('Cloud Sync payload mapping, URL validation & external-browser credenti
     const okDefault = normalizeCloudBaseUrl(`${DEFAULT_CLOUD_BASE_URL}/some/path/`);
     expect(okDefault.ok).toBe(true);
     if (okDefault.ok) {
+      expect(okDefault.baseUrl).toBe(DEFAULT_CLOUD_BASE_URL);
       expect(okDefault.origin).toBe(DEFAULT_CLOUD_BASE_URL);
       expect(okDefault.apiUrl).toBe(`${DEFAULT_CLOUD_BASE_URL}/api/quota`);
+      expect(okDefault.loginUrl).toBe(`${DEFAULT_CLOUD_BASE_URL}/signin-with-chatgpt?return_to=%2F`);
     }
 
     const okLocal = normalizeCloudBaseUrl('http://127.0.0.1:8787/');
     expect(okLocal.ok).toBe(true);
     if (okLocal.ok) {
       expect(okLocal.apiUrl).toBe('http://127.0.0.1:8787/api/quota');
+      expect(okLocal.loginUrl).toBe('http://127.0.0.1:8787');
     }
+
+    const customOrigin = 'https://chatgpt.site.example.com';
+    expect(normalizeCloudBaseUrl(customOrigin)).toMatchObject({ ok: true, loginUrl: customOrigin });
 
     expect(normalizeCloudBaseUrl('http://example.com').ok).toBe(false);
     expect(normalizeCloudBaseUrl('javascript:alert(1)').ok).toBe(false);
@@ -534,7 +540,7 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
     // Clicking Sign in opens external browser and bumps cloudConnectNonce for the guided modal
     const loginRes = await controller.openCloudLogin();
     expect(loginRes.ok).toBe(true);
-    expect(openedUrls).toEqual([DEFAULT_CLOUD_BASE_URL]);
+    expect(openedUrls).toEqual([`${DEFAULT_CLOUD_BASE_URL}/signin-with-chatgpt?return_to=%2F`]);
     expect(openedMainCount).toBe(1);
     expect(controller.getPayload().mainTab).toBe('settings');
     expect(controller.getPayload().settingsSection).toBe('cloud');

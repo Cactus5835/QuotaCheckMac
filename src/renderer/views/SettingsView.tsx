@@ -1706,7 +1706,7 @@ export const SettingsView: React.FC<{
                   className="btn btn-sm"
                   onClick={() => {
                     if (configuredUrl.ok) {
-                      void window.quotaCheck.openExternal(configuredUrl.baseUrl);
+                      void window.quotaCheck.openExternal(configuredUrl.loginUrl);
                     }
                   }}
                 >
@@ -1720,16 +1720,16 @@ export const SettingsView: React.FC<{
                   <strong>1.</strong>{' '}
                   {tr(
                     lang,
-                    'Sign in to your QuotaCheck cloud dashboard in your default external browser.',
-                    '在系统默认外部浏览器中完成云端看板登录。'
+                    'Complete sign-in in your default browser and wait until you are back on the QuotaCheck dashboard.',
+                    '在系统默认浏览器中完成登录，等待返回 QuotaCheck 看板。'
                   )}
                 </div>
                 <div>
                   <strong>2.</strong>{' '}
                   {tr(
                     lang,
-                    'Open DevTools (⌘⌥I / F12) → Network → refresh page or click /api/quota → Right-click → Copy as cURL (or copy Cookie header), then paste below.',
-                    '打开浏览器开发者工具（⌘⌥I / F12）→ Network → 刷新页面或选中 /api/quota 请求 → 右键「Copy as cURL」（或复制 Cookie 请求头），粘贴到下方。'
+                    'On the dashboard, open DevTools (⌘⌥I / F12) → Network and reload. Copy the page or /api/quota request as cURL (or copy its Cookie header), then paste it below.',
+                    '在看板打开开发者工具（⌘⌥I / F12）→ Network 并刷新。对看板页面或 /api/quota 请求选择「Copy as cURL」（或复制该请求的 Cookie 头），粘贴到下方。'
                   )}
                 </div>
               </div>

@@ -66,7 +66,7 @@ export function createDefaultCloudSyncSettings(): CloudSyncSettings {
 }
 
 export type NormalizedCloudUrlResult =
-  | { ok: true; baseUrl: string; origin: string; apiUrl: string }
+  | { ok: true; baseUrl: string; origin: string; apiUrl: string; loginUrl: string }
   | { ok: false; error: string };
 
 export function normalizeCloudBaseUrl(raw: string): NormalizedCloudUrlResult {
@@ -100,6 +100,9 @@ export function normalizeCloudBaseUrl(raw: string): NormalizedCloudUrlResult {
     baseUrl: origin,
     origin,
     apiUrl: `${origin}/api/quota`,
+    loginUrl: parsed.hostname.endsWith('.chatgpt.site')
+      ? `${origin}/signin-with-chatgpt?return_to=%2F`
+      : origin,
   };
 }
 
