@@ -5,6 +5,7 @@ import {
   computeCloudPayloadFingerprint,
   isCloudSyncProvider,
   normalizeCloudBaseUrl,
+  parseCloudCredentialInput,
   PROVIDER_TO_CLOUD_CODE,
 } from '../shared/cloud-sync';
 import { tr } from '../shared/i18n';
@@ -32,7 +33,6 @@ import {
 import type { DiagnosticLogger } from './storage/diagnostics';
 import type { OAuthVaultStore } from './storage/oauth-vault';
 
-export const CLOUD_SESSION_PARTITION = 'persist:quotacheck-cloud';
 const CLOUD_COOKIE_PARTITION = 'quotacheck-cloud-cookie';
 
 const TRANSIENT_BACKOFF_MS = [60_000, 120_000, 300_000, 600_000];
@@ -56,31 +56,18 @@ export interface CloudHttpResponse {
 }
 
 export interface CloudTransport {
-  hasSessionCookies(baseUrl: string): Promise<boolean>;
-  requestWithSession(req: CloudHttpRequest): Promise<CloudHttpResponse>;
   requestWithCookie(req: CloudHttpRequest, cookie: string): Promise<CloudHttpResponse>;
-  clearSession(baseUrl: string): Promise<void>;
   applyProxyConfig(proxy: GlobalProxyConfig): Promise<void>;
 }
 
 export function sanitizeCloudCookieInput(
   raw: string
 ): { ok: true; value: string } | { ok: false; error: string } {
-  let value = (raw ?? '').trim();
-  if (!value) {
-    return { ok: false, error: 'Cookie cannot be empty' };
+  const parsed = parseCloudCredentialInput(raw);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error };
   }
-  value = value.replace(/^cookie\s*:\s*/i, '').trim();
-  if (/[\r\n]/.test(value)) {
-    return { ok: false, error: 'Cookie must be a single line without line breaks' };
-  }
-  if (!value.includes('=') || value.length < 6) {
-    return {
-      ok: false,
-      error: 'Invalid Cookie format (expected name=value pairs copied from your browser)',
-    };
-  }
-  return { ok: true, value };
+  return { ok: true, value: parsed.cookie };
 }
 
 function getElectronModule(): typeof import('electron') | undefined {
@@ -96,49 +83,32 @@ function getElectronModule(): typeof import('electron') | undefined {
   return undefined;
 }
 
-export function getCloudUserAgent(baseUserAgent: string): string {
-  return baseUserAgent
-    .replace(/\s*Electron\/[^\s]+/gi, '')
-    .replace(/\s*QuotaCheck\/[^\s]+/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
-
 export class ElectronCloudTransport implements CloudTransport {
   private readonly fallbackNetwork: UnifiedNetworkClient;
   private proxyConfig: GlobalProxyConfig;
-  private loginSession?: Electron.Session;
   private cookieSession?: Electron.Session;
-  private appliedProxyByPartition = new Map<string, string>();
-  private hookedPartitions = new Set<string>();
+  private appliedProxyKey = '';
+  private hookInstalled = false;
 
   constructor(fallbackNetwork: UnifiedNetworkClient, initialProxy: GlobalProxyConfig) {
     this.fallbackNetwork = fallbackNetwork;
     this.proxyConfig = { ...initialProxy };
   }
 
-  private getOrCreateSession(partition: string): Electron.Session | undefined {
+  private getOrCreateCookieSession(): Electron.Session | undefined {
     const electron = getElectronModule();
     if (!electron) return undefined;
-
-    if (partition === CLOUD_SESSION_PARTITION) {
-      if (!this.loginSession) {
-        this.loginSession = electron.session.fromPartition(CLOUD_SESSION_PARTITION);
-      }
-      this.installHeaderHook(this.loginSession, CLOUD_SESSION_PARTITION);
-      return this.loginSession;
-    }
 
     if (!this.cookieSession) {
       this.cookieSession = electron.session.fromPartition(CLOUD_COOKIE_PARTITION);
     }
-    this.installHeaderHook(this.cookieSession, CLOUD_COOKIE_PARTITION);
+    this.installHeaderHook(this.cookieSession);
     return this.cookieSession;
   }
 
-  private installHeaderHook(sess: Electron.Session, partition: string): void {
-    if (this.hookedPartitions.has(partition)) return;
-    this.hookedPartitions.add(partition);
+  private installHeaderHook(sess: Electron.Session): void {
+    if (this.hookInstalled) return;
+    this.hookInstalled = true;
 
     sess.webRequest.onBeforeSendHeaders((details, callback) => {
       const reqHeaders = { ...details.requestHeaders };
@@ -161,25 +131,23 @@ export class ElectronCloudTransport implements CloudTransport {
           reqHeaders.Origin = targetOrigin;
         }
       }
-      if (partition === CLOUD_COOKIE_PARTITION) {
-        const targetCookie = reqHeaders['X-QC-Cookie'] ?? reqHeaders['x-qc-cookie'];
-        if (targetCookie) {
-          deleteHeaderCI('X-QC-Cookie');
-          deleteHeaderCI('Cookie');
-          reqHeaders.Cookie = targetCookie;
-        }
+      const targetCookie = reqHeaders['X-QC-Cookie'] ?? reqHeaders['x-qc-cookie'];
+      if (targetCookie) {
+        deleteHeaderCI('X-QC-Cookie');
+        deleteHeaderCI('Cookie');
+        reqHeaders.Cookie = targetCookie;
       }
       callback({ requestHeaders: reqHeaders });
     });
   }
 
-  private async syncSessionProxy(sess: Electron.Session, partition: string): Promise<void> {
+  private async syncSessionProxy(sess: Electron.Session): Promise<void> {
     const resolution = resolveGlobalProxy(this.proxyConfig);
     if (resolution.kind === 'unavailable') {
       throw new Error(`ProxyUnavailable:${resolution.reason}`);
     }
     const key = resolution.kind === 'proxy' ? `proxy:${resolution.url}` : 'system';
-    if (this.appliedProxyByPartition.get(partition) === key) return;
+    if (this.appliedProxyKey === key) return;
 
     if (resolution.kind === 'proxy') {
       await sess.setProxy({
@@ -190,57 +158,29 @@ export class ElectronCloudTransport implements CloudTransport {
     } else {
       await sess.setProxy({ mode: 'system' });
     }
-    this.appliedProxyByPartition.set(partition, key);
+    this.appliedProxyKey = key;
   }
 
   async applyProxyConfig(proxy: GlobalProxyConfig): Promise<void> {
     this.proxyConfig = { ...proxy };
-    this.appliedProxyByPartition.clear();
+    this.appliedProxyKey = '';
     const resolution = resolveGlobalProxy(this.proxyConfig);
     if (resolution.kind === 'unavailable') return;
-    if (this.loginSession) {
-      await this.syncSessionProxy(this.loginSession, CLOUD_SESSION_PARTITION);
-    }
     if (this.cookieSession) {
-      await this.syncSessionProxy(this.cookieSession, CLOUD_COOKIE_PARTITION);
+      await this.syncSessionProxy(this.cookieSession);
     }
-  }
-
-  async hasSessionCookies(baseUrl: string): Promise<boolean> {
-    const sess = this.getOrCreateSession(CLOUD_SESSION_PARTITION);
-    if (!sess) return false;
-    try {
-      const cookies = await sess.cookies.get({ url: baseUrl });
-      return cookies.length > 0;
-    } catch {
-      return false;
-    }
-  }
-
-  async requestWithSession(req: CloudHttpRequest): Promise<CloudHttpResponse> {
-    const sess = this.getOrCreateSession(CLOUD_SESSION_PARTITION);
-    if (!sess) {
-      throw new Error('Electron session unavailable');
-    }
-    await this.syncSessionProxy(sess, CLOUD_SESSION_PARTITION);
-
-    const headers: Record<string, string> = {
-      ...req.headers,
-      'X-QC-Origin': req.origin,
-    };
-    return this.executeSessionFetch(sess, req, headers, 'include');
   }
 
   async requestWithCookie(req: CloudHttpRequest, cookie: string): Promise<CloudHttpResponse> {
-    const sess = this.getOrCreateSession(CLOUD_COOKIE_PARTITION);
+    const sess = this.getOrCreateCookieSession();
     if (sess) {
-      await this.syncSessionProxy(sess, CLOUD_COOKIE_PARTITION);
+      await this.syncSessionProxy(sess);
       const headers: Record<string, string> = {
         ...req.headers,
         'X-QC-Origin': req.origin,
         'X-QC-Cookie': cookie,
       };
-      return this.executeSessionFetch(sess, req, headers, 'omit');
+      return this.executeSessionFetch(sess, req, headers);
     }
 
     // Fallback outside Electron runtime
@@ -262,20 +202,10 @@ export class ElectronCloudTransport implements CloudTransport {
     });
   }
 
-  async clearSession(_baseUrl: string): Promise<void> {
-    const sess = this.getOrCreateSession(CLOUD_SESSION_PARTITION);
-    if (!sess) return;
-    await sess.clearStorageData({
-      storages: ['cookies', 'localstorage', 'cachestorage', 'serviceworkers'],
-    });
-    await sess.clearAuthCache();
-  }
-
   private async executeSessionFetch(
     sess: Electron.Session,
     req: CloudHttpRequest,
-    headers: Record<string, string>,
-    credentials: 'include' | 'omit'
+    headers: Record<string, string>
   ): Promise<CloudHttpResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), req.timeoutMs ?? CLOUD_REQUEST_TIMEOUT_MS);
@@ -284,7 +214,7 @@ export class ElectronCloudTransport implements CloudTransport {
         method: req.method,
         headers,
         body: req.body,
-        credentials,
+        credentials: 'omit',
         redirect: 'manual',
         signal: controller.signal,
       });
@@ -393,7 +323,6 @@ export class CloudSyncManager {
     return {
       authStatus: 'signedOut',
       authSource: hasCookie ? 'cookie' : 'none',
-      sessionAvailable: false,
       manualCookieConfigured: hasCookie,
       pausedForAuth: false,
       syncing: false,
@@ -407,15 +336,9 @@ export class CloudSyncManager {
 
   async bootstrap(): Promise<void> {
     const settings = this.deps.getSettings();
-    const urlInfo = normalizeCloudBaseUrl(settings.baseUrl);
     this.state.manualCookieConfigured = Boolean(this.deps.vault.getCloudCookie());
-    if (urlInfo.ok) {
-      this.state.sessionAvailable = await this.deps.transport.hasSessionCookies(urlInfo.baseUrl);
-    } else {
-      this.state.sessionAvailable = false;
-    }
 
-    if (settings.enabled || this.state.sessionAvailable || this.state.manualCookieConfigured) {
+    if (settings.enabled || this.state.manualCookieConfigured) {
       await this.testConnection({ silentOnAuthFailure: !settings.enabled });
     } else {
       this.state.authStatus = 'signedOut';
@@ -443,10 +366,6 @@ export class CloudSyncManager {
         this.state.providers[id].remoteData = undefined;
         this.state.providers[id].lastError = undefined;
       }
-      const urlInfo = normalizeCloudBaseUrl(next.baseUrl);
-      this.state.sessionAvailable = urlInfo.ok
-        ? await this.deps.transport.hasSessionCookies(urlInfo.baseUrl)
-        : false;
       this.emit();
     }
 
@@ -460,70 +379,55 @@ export class CloudSyncManager {
     }
   }
 
-  async probeSessionFromLoginWindow(currentUrl: string): Promise<boolean> {
-    const settings = this.deps.getSettings();
-    const urlInfo = normalizeCloudBaseUrl(settings.baseUrl);
-    if (!urlInfo.ok) return false;
-
-    try {
-      const parsed = new URL(currentUrl);
-      if (parsed.origin !== urlInfo.origin) {
-        return false;
-      }
-    } catch {
-      return false;
+  async saveManualCookie(
+    rawInput: string
+  ): Promise<{ ok: boolean; verified?: boolean; error?: string }> {
+    const lang = this.deps.getLanguage();
+    const parsed = parseCloudCredentialInput(rawInput);
+    if (!parsed.ok) {
+      const zhMsg =
+        parsed.reason === 'missingCookieInFetch'
+          ? '浏览器的「Copy as fetch」默认隐藏 HttpOnly Cookie，请改用「Copy as cURL」或「Copy as fetch (Node.js)」。'
+          : parsed.reason === 'missingCookieInCurl'
+            ? '粘贴的 cURL 中未检测到 Cookie，请确认已在外部浏览器登录并复制 /api/quota 或页面请求。'
+            : parsed.reason === 'empty'
+              ? '请粘贴从外部浏览器复制的 cURL 或 Cookie 内容。'
+              : '未识别到有效的 Cookie 格式，请粘贴浏览器 DevTools 中的「Copy as cURL」或请求头 Cookie。';
+      return { ok: false, verified: false, error: tr(lang, parsed.error, zhMsg) };
     }
 
-    try {
-      const res = await this.deps.transport.requestWithSession({
-        url: urlInfo.apiUrl,
-        origin: urlInfo.origin,
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'Cache-Control': 'no-store',
-        },
-        timeoutMs: 10_000,
-      });
-      const classified = classifyCloudResponse(res);
-      if (classified.kind === 'ok' && Array.isArray(classified.json.records)) {
-        this.applyRemoteRecords(classified.json.records);
-        this.markAuthConnected('session');
-        this.state.sessionAvailable = true;
-        this.state.lastCheckedAt = new Date(this.now()).toISOString();
-        this.deps.logger.info('cloud', 'Cloud login completed via embedded browser session');
-        this.emit();
-        return true;
-      }
-    } catch {
-      // Login page still navigating or offline; keep waiting quietly
-    }
-    return false;
-  }
-
-  async onLoginWindowClosed(): Promise<void> {
-    const settings = this.deps.getSettings();
-    const urlInfo = normalizeCloudBaseUrl(settings.baseUrl);
-    if (urlInfo.ok) {
-      this.state.sessionAvailable = await this.deps.transport.hasSessionCookies(urlInfo.baseUrl);
-    }
-    const wasPausedOrDisconnected =
-      this.state.pausedForAuth || this.state.authStatus !== 'connected';
-    const check = await this.testConnection({ silentOnAuthFailure: !settings.enabled });
-    if (check.ok && settings.enabled && wasPausedOrDisconnected) {
-      void this.syncNow();
-    }
-  }
-
-  async logoutSession(): Promise<void> {
-    const settings = this.deps.getSettings();
-    const urlInfo = normalizeCloudBaseUrl(settings.baseUrl);
-    if (urlInfo.ok) {
-      await this.deps.transport.clearSession(urlInfo.baseUrl);
-    }
-    this.state.sessionAvailable = false;
+    this.deps.vault.setCloudCookie(parsed.cookie);
+    this.state.manualCookieConfigured = true;
     this.state.pausedForAuth = false;
     this.authExpiryNotified = false;
+    this.transientFailures = 0;
+    this.transientCooldownUntilMs = 0;
+    this.deps.logger.info(
+      'cloud',
+      `Saved encrypted external-browser cloud Cookie (${parsed.format}, ${parsed.cookieCount} pairs)`
+    );
+    this.emit();
+
+    const check = await this.testConnection({ silentOnAuthFailure: true });
+    if (!check.ok) {
+      return {
+        ok: true,
+        verified: false,
+        error: this.state.lastError,
+      };
+    }
+    return { ok: true, verified: true };
+  }
+
+  async clearManualCookie(): Promise<void> {
+    this.deps.vault.deleteCloudCookie();
+    this.state.manualCookieConfigured = false;
+    this.state.authStatus = 'signedOut';
+    this.state.authSource = 'none';
+    this.state.pausedForAuth = false;
+    this.authExpiryNotified = false;
+    this.state.lastError = undefined;
+    this.state.lastErrorCode = undefined;
     this.lastPushedFingerprint = {};
     this.lastPushedWallMs = {};
     for (const id of CLOUD_SYNC_PROVIDERS) {
@@ -531,58 +435,8 @@ export class CloudSyncManager {
       this.state.providers[id].remoteData = undefined;
       this.state.providers[id].lastError = undefined;
     }
-    this.state.manualCookieConfigured = Boolean(this.deps.vault.getCloudCookie());
-    if (this.state.manualCookieConfigured) {
-      this.state.authSource = 'cookie';
-      await this.testConnection({ silentOnAuthFailure: true });
-    } else {
-      this.state.authStatus = 'signedOut';
-      this.state.authSource = 'none';
-      this.state.lastError = undefined;
-      this.state.lastErrorCode = undefined;
-      this.emit();
-    }
-    this.deps.logger.info('cloud', 'Signed out of cloud browser session');
-  }
-
-  async saveManualCookie(rawCookie: string): Promise<{ ok: boolean; error?: string }> {
-    const sanitized = sanitizeCloudCookieInput(rawCookie);
-    if (!sanitized.ok) {
-      return { ok: false, error: sanitized.error };
-    }
-    this.deps.vault.setCloudCookie(sanitized.value);
-    this.state.manualCookieConfigured = true;
-    this.state.pausedForAuth = false;
-    this.authExpiryNotified = false;
-    this.transientFailures = 0;
-    this.transientCooldownUntilMs = 0;
-    this.deps.logger.info('cloud', 'Saved encrypted manual cloud Cookie');
+    this.deps.logger.info('cloud', 'Cleared cloud session Cookie');
     this.emit();
-
-    const check = await this.testConnection({ silentOnAuthFailure: true });
-    if (!check.ok && this.state.authStatus === 'expired') {
-      return {
-        ok: true,
-        error: this.state.lastError,
-      };
-    }
-    return { ok: true };
-  }
-
-  async clearManualCookie(): Promise<void> {
-    this.deps.vault.deleteCloudCookie();
-    this.state.manualCookieConfigured = false;
-    this.deps.logger.info('cloud', 'Cleared manual cloud Cookie');
-    if (this.state.sessionAvailable) {
-      await this.testConnection({ silentOnAuthFailure: true });
-    } else {
-      this.state.authStatus = 'signedOut';
-      this.state.authSource = 'none';
-      this.state.pausedForAuth = false;
-      this.state.lastError = undefined;
-      this.state.lastErrorCode = undefined;
-      this.emit();
-    }
   }
 
   async testConnection(
@@ -600,9 +454,8 @@ export class CloudSyncManager {
     }
 
     this.state.manualCookieConfigured = Boolean(this.deps.vault.getCloudCookie());
-    this.state.sessionAvailable = await this.deps.transport.hasSessionCookies(urlInfo.baseUrl);
 
-    if (!this.state.sessionAvailable && !this.state.manualCookieConfigured) {
+    if (!this.state.manualCookieConfigured) {
       this.state.authStatus = 'signedOut';
       this.state.authSource = 'none';
       this.state.pausedForAuth = false;
@@ -647,8 +500,8 @@ export class CloudSyncManager {
         this.state.lastErrorCode = 'auth';
         this.state.lastError = tr(
           lang,
-          'Cloud sign-in expired — please sign in again',
-          '云端登录已过期，请重新登录'
+          'Cloud sign-in expired — please sign in in your external browser and paste a fresh cURL / Cookie.',
+          '云端登录已过期，请在外部浏览器重新登录后粘贴最新 cURL / Cookie。'
         );
         this.emit();
       } else {
@@ -684,8 +537,7 @@ export class CloudSyncManager {
     }
 
     this.state.manualCookieConfigured = Boolean(this.deps.vault.getCloudCookie());
-    this.state.sessionAvailable = await this.deps.transport.hasSessionCookies(urlInfo.baseUrl);
-    if (!this.state.sessionAvailable && !this.state.manualCookieConfigured) {
+    if (!this.state.manualCookieConfigured) {
       this.state.authStatus = 'signedOut';
       this.state.authSource = 'none';
       this.emit();
@@ -694,11 +546,15 @@ export class CloudSyncManager {
         synced: 0,
         skipped: 0,
         failed: 0,
-        error: tr(lang, 'Please sign in to cloud first', '请先登录云端或配置 Cookie'),
+        error: tr(
+          lang,
+          'Please sign in in your external browser and paste cURL / Cookie first',
+          '请先在外部浏览器登录云端并粘贴 cURL / Cookie'
+        ),
       };
     }
 
-    // Manual sync intentionally clears transient backoff & tries auth again
+    // Manual sync intentionally clears transient backoff & retries auth
     this.state.pausedForAuth = false;
     this.transientCooldownUntilMs = 0;
 
@@ -746,8 +602,7 @@ export class CloudSyncManager {
     }
 
     this.state.manualCookieConfigured = Boolean(this.deps.vault.getCloudCookie());
-    this.state.sessionAvailable = await this.deps.transport.hasSessionCookies(urlInfo.baseUrl);
-    if (!this.state.sessionAvailable && !this.state.manualCookieConfigured) {
+    if (!this.state.manualCookieConfigured) {
       return { ok: false, error: tr(lang, 'Not signed in to cloud', '尚未登录云端') };
     }
 
@@ -870,7 +725,7 @@ export class CloudSyncManager {
         this.markAuthConnected(exec.source);
         this.deps.logger.info(
           'cloud',
-          `Synced ${provider} (provider=${payload.provider}, at=${payload.at}) via ${exec.source}`
+          `Synced ${provider} (provider=${payload.provider}, at=${payload.at})`
         );
         outcome = 'synced';
       } else if (exec.kind === 'auth') {
@@ -927,58 +782,27 @@ export class CloudSyncManager {
     | { kind: 'network'; message: string }
   > {
     const manualCookie = this.deps.vault.getCloudCookie()?.cookie;
-    const hasSession = this.state.sessionAvailable;
-
-    // Build candidate auth order: embedded Electron session first, manual Cookie automatic fallback
-    const candidates: Array<{ source: CloudAuthSource; run: () => Promise<CloudHttpResponse> }> =
-      [];
-    if (hasSession) {
-      candidates.push({
-        source: 'session',
-        run: () => this.deps.transport.requestWithSession(req),
-      });
-    }
-    if (manualCookie) {
-      candidates.push({
-        source: 'cookie',
-        run: () => this.deps.transport.requestWithCookie(req, manualCookie),
-      });
+    if (!manualCookie) {
+      return { kind: 'auth', message: 'No cloud Cookie configured' };
     }
 
-    if (candidates.length === 0) {
-      return { kind: 'auth', message: 'No cloud session or cookie configured' };
-    }
-
-    let lastFailure:
-      | { kind: 'auth' | 'forbidden' | 'clientError' | 'transient' | 'network'; message: string }
-      | undefined;
-
-    for (let i = 0; i < candidates.length; i++) {
-      const candidate = candidates[i];
-      try {
-        const res = await candidate.run();
-        const classified = classifyCloudResponse(res);
-        if (classified.kind === 'ok') {
-          return { kind: 'ok', json: classified.json, source: candidate.source };
-        }
-        lastFailure = { kind: classified.kind, message: classified.message };
-        // Only fall back to manual Cookie when the embedded session is unauthorized
-        if (classified.kind !== 'auth') {
-          return lastFailure;
-        }
-      } catch (err) {
-        const netKind = classifyTransportError(err);
-        return {
-          kind: 'network',
-          message:
-            netKind === 'proxyUnavailable'
-              ? 'ProxyUnavailable'
-              : `${netKind}: ${err instanceof Error ? err.message : String(err)}`,
-        };
+    try {
+      const res = await this.deps.transport.requestWithCookie(req, manualCookie);
+      const classified = classifyCloudResponse(res);
+      if (classified.kind === 'ok') {
+        return { kind: 'ok', json: classified.json, source: 'cookie' };
       }
+      return { kind: classified.kind, message: classified.message };
+    } catch (err) {
+      const netKind = classifyTransportError(err);
+      return {
+        kind: 'network',
+        message:
+          netKind === 'proxyUnavailable'
+            ? 'ProxyUnavailable'
+            : `${netKind}: ${err instanceof Error ? err.message : String(err)}`,
+      };
     }
-
-    return lastFailure ?? { kind: 'auth', message: 'Cloud authentication failed' };
   }
 
   private applyRemoteRecords(rawRecords: unknown[]): void {
@@ -1027,10 +851,10 @@ export class CloudSyncManager {
     this.state.lastErrorCode = 'auth';
     this.state.lastError = tr(
       lang,
-      'Cloud sign-in expired — background sync paused. Please sign in again.',
-      '云端登录已过期，后台推送已暂停，请重新登录。'
+      'Cloud sign-in expired — background sync paused. Sign in via external browser and paste a fresh cURL / Cookie.',
+      '云端登录已过期，后台推送已暂停，请在外部浏览器重新登录后粘贴最新 cURL / Cookie。'
     );
-    this.deps.logger.warn('cloud', 'Cloud session expired; pausing background sync');
+    this.deps.logger.warn('cloud', 'Cloud Cookie expired; pausing background sync');
 
     if (!this.authExpiryNotified) {
       this.authExpiryNotified = true;
@@ -1038,8 +862,8 @@ export class CloudSyncManager {
         tr(lang, 'QuotaCheck Cloud Sign-In Expired', 'QuotaCheck 云端登录已过期'),
         tr(
           lang,
-          'Background quota sync is paused. Click to open Settings and sign in again.',
-          '云端额度后台同步已暂停，点击打开「设置 → 云端同步」重新登录。'
+          'Background quota sync is paused. Click to open Settings and update credentials.',
+          '云端额度后台同步已暂停，点击打开「设置 → 云端同步」重新连接。'
         )
       );
     }

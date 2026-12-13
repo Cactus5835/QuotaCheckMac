@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { AppStateController } from '../src/main/app-state';
 import {
   CloudSyncManager,
-  getCloudUserAgent,
   sanitizeCloudCookieInput,
   type CloudHttpRequest,
   type CloudHttpResponse,
@@ -25,8 +25,9 @@ import {
   createDefaultCloudSyncSettings,
   DEFAULT_CLOUD_BASE_URL,
   normalizeCloudBaseUrl,
+  parseCloudCredentialInput,
 } from '../src/shared/cloud-sync';
-import type { CloudSyncSettings, ProviderId, QuotaSnapshot } from '../src/shared/types';
+import type { CloudSyncSettings, QuotaSnapshot } from '../src/shared/types';
 
 const tempDirs: string[] = [];
 
@@ -43,14 +44,11 @@ afterEach(() => {
 });
 
 interface RecordedRequest {
-  via: 'session' | 'cookie';
   req: CloudHttpRequest;
-  cookie?: string;
+  cookie: string;
 }
 
 function createFakeTransport(opts: {
-  hasSession?: boolean;
-  onSession?: (req: CloudHttpRequest) => Promise<CloudHttpResponse> | CloudHttpResponse;
   onCookie?: (
     req: CloudHttpRequest,
     cookie: string
@@ -58,30 +56,18 @@ function createFakeTransport(opts: {
 }): {
   transport: CloudTransport;
   requests: RecordedRequest[];
-  state: { hasSession: boolean; clearedCount: number; lastProxyHost?: string };
+  state: { lastProxyHost?: string };
 } {
   const requests: RecordedRequest[] = [];
   const state = {
-    hasSession: opts.hasSession ?? false,
-    clearedCount: 0,
     lastProxyHost: undefined as string | undefined,
   };
 
   const transport: CloudTransport = {
-    hasSessionCookies: async () => state.hasSession,
-    requestWithSession: async (req) => {
-      requests.push({ via: 'session', req });
-      if (opts.onSession) return opts.onSession(req);
-      return { status: 401, bodyText: '{"error":"sign-in"}', headers: {} };
-    },
     requestWithCookie: async (req, cookie) => {
-      requests.push({ via: 'cookie', req, cookie });
+      requests.push({ req, cookie });
       if (opts.onCookie) return opts.onCookie(req, cookie);
       return { status: 401, bodyText: '{"error":"sign-in"}', headers: {} };
-    },
-    clearSession: async () => {
-      state.hasSession = false;
-      state.clearedCount += 1;
     },
     applyProxyConfig: async (proxy) => {
       state.lastProxyHost = proxy.mode === 'manual' ? proxy.host : 'system';
@@ -91,7 +77,7 @@ function createFakeTransport(opts: {
   return { transport, requests, state };
 }
 
-describe('Cloud Sync payload mapping & URL validation', () => {
+describe('Cloud Sync payload mapping, URL validation & external-browser credential parsing', () => {
   it('validates and normalizes cloud URLs', () => {
     const okDefault = normalizeCloudBaseUrl(`${DEFAULT_CLOUD_BASE_URL}/some/path/`);
     expect(okDefault.ok).toBe(true);
@@ -109,6 +95,106 @@ describe('Cloud Sync payload mapping & URL validation', () => {
     expect(normalizeCloudBaseUrl('http://example.com').ok).toBe(false);
     expect(normalizeCloudBaseUrl('javascript:alert(1)').ok).toBe(false);
     expect(normalizeCloudBaseUrl('').ok).toBe(false);
+  });
+
+  it('parses Chrome/Safari/Windows Copy as cURL, Copy as fetch (Node.js), PowerShell, headers, and raw Cookie', () => {
+    // 1. Chrome DevTools bash Copy as cURL (`-b '...'`)
+    const chromeCurl = `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' \\
+  -H 'accept: application/json' \\
+  -b '__Secure-next-auth.session-token=tok123; _puid=user-42' \\
+  --compressed`;
+    const r1 = parseCloudCredentialInput(chromeCurl);
+    expect(r1).toEqual({
+      ok: true,
+      cookie: '__Secure-next-auth.session-token=tok123; _puid=user-42',
+      format: 'curl',
+      cookieCount: 2,
+      detectedOrigin: DEFAULT_CLOUD_BASE_URL,
+    });
+
+    // 2. Safari / Firefox Copy as cURL (`-H 'Cookie: ...'`)
+    const safariCurl = `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -H 'Cookie: oai-did=abc; session=xyz'`;
+    const r2 = parseCloudCredentialInput(safariCurl);
+    expect(r2).toMatchObject({
+      ok: true,
+      cookie: 'oai-did=abc; session=xyz',
+      format: 'curl',
+      cookieCount: 2,
+    });
+
+    // 3. Windows cmd Copy as cURL (`^` continuations and `^"` escaping)
+    const cmdCurl = `curl ^"${DEFAULT_CLOUD_BASE_URL}/api/quota^" ^
+  -H ^"accept: */*^" ^
+  -b ^"sid=win123; theme=dark^"`;
+    const r3 = parseCloudCredentialInput(cmdCurl);
+    expect(r3).toMatchObject({
+      ok: true,
+      cookie: 'sid=win123; theme=dark',
+      format: 'curl',
+      cookieCount: 2,
+    });
+
+    // 4. Copy as fetch (Node.js) containing `"cookie"`
+    const nodeFetch = `fetch("${DEFAULT_CLOUD_BASE_URL}/api/quota", {
+  "headers": {
+    "accept": "*/*",
+    "cookie": "__Secure-next-auth.session-token=fetchTok; _puid=9"
+  },
+  "method": "GET"
+});`;
+    const r4 = parseCloudCredentialInput(nodeFetch);
+    expect(r4).toMatchObject({
+      ok: true,
+      cookie: '__Secure-next-auth.session-token=fetchTok; _puid=9',
+      format: 'fetch',
+      cookieCount: 2,
+      detectedOrigin: DEFAULT_CLOUD_BASE_URL,
+    });
+
+    // 5. Browser Copy as fetch (omits HttpOnly cookies) -> actionable error reason
+    const browserFetch = `fetch("${DEFAULT_CLOUD_BASE_URL}/api/quota", {
+  "headers": { "accept": "*/*" },
+  "credentials": "include",
+  "method": "GET"
+});`;
+    const r5 = parseCloudCredentialInput(browserFetch);
+    expect(r5.ok).toBe(false);
+    if (!r5.ok) {
+      expect(r5.reason).toBe('missingCookieInFetch');
+    }
+
+    // 6. cURL without Cookie -> actionable error reason
+    const curlNoCookie = `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -H 'accept: */*'`;
+    const r6 = parseCloudCredentialInput(curlNoCookie);
+    expect(r6.ok).toBe(false);
+    if (!r6.ok) {
+      expect(r6.reason).toBe('missingCookieInCurl');
+    }
+
+    // 7. Multi-line DevTools Request Headers block
+    const headersBlock = `GET /api/quota HTTP/2
+accept: application/json
+cookie: _puid=hdr1; oai-did=hdr2
+referer: ${DEFAULT_CLOUD_BASE_URL}/`;
+    const r7 = parseCloudCredentialInput(headersBlock);
+    expect(r7).toMatchObject({
+      ok: true,
+      cookie: '_puid=hdr1; oai-did=hdr2',
+      format: 'headers',
+      cookieCount: 2,
+    });
+
+    // 8. PowerShell System.Net.Cookie
+    const psScript = `$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$session.Cookies.Add((New-Object System.Net.Cookie("sid", "ps123", "/", "chatgpt.site")))
+$session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatgpt.site")))`;
+    const r8 = parseCloudCredentialInput(psScript);
+    expect(r8).toMatchObject({
+      ok: true,
+      cookie: 'sid=ps123; _puid=ps456',
+      format: 'headers',
+      cookieCount: 2,
+    });
   });
 
   it('maps Codex (provider 0) remaining percentages and ms reset times', () => {
@@ -300,7 +386,7 @@ describe('Cloud Sync payload mapping & URL validation', () => {
   });
 });
 
-describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELETE', () => {
+describe('CloudSyncManager protocol, deduplication, external-browser connect, expiry & DELETE', () => {
   function makeCodexSnap(remainingPercent: number, atMs: number): QuotaSnapshot {
     return {
       provider: 'codex',
@@ -323,6 +409,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
   it('pushes incrementally on change, throttles unchanged snapshots by heartbeat, and sends exact API headers', async () => {
     const dir = mkTempDir();
     const vault = new OAuthVaultStore(dir);
+    vault.setCloudCookie('session_token=live123');
     const logger = new DiagnosticLogger(dir);
     let nowMs = 1_797_148_800_000;
     const settings: CloudSyncSettings = {
@@ -332,8 +419,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
     };
 
     const { transport, requests } = createFakeTransport({
-      hasSession: true,
-      onSession: (req) => {
+      onCookie: (req) => {
         if (req.method === 'GET') {
           return { status: 200, bodyText: JSON.stringify({ records: [] }), headers: {} };
         }
@@ -355,7 +441,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
 
     await mgr.bootstrap();
     expect(mgr.getState().authStatus).toBe('connected');
-    expect(mgr.getState().authSource).toBe('session');
+    expect(mgr.getState().authSource).toBe('cookie');
 
     // First push succeeds
     await mgr.onProviderSnapshotUpdated('codex', makeCodexSnap(80, nowMs));
@@ -364,6 +450,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
     expect(posts1[0].req.headers['X-QuotaCheck']).toBe('1');
     expect(posts1[0].req.headers['Content-Type']).toBe('application/json');
     expect(posts1[0].req.origin).toBe(DEFAULT_CLOUD_BASE_URL);
+    expect(posts1[0].cookie).toBe('session_token=live123');
     expect(JSON.parse(posts1[0].req.body!)).toMatchObject({
       provider: 0,
       at: nowMs,
@@ -401,26 +488,19 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
     expect(requests.filter((r) => r.req.method === 'POST')).toHaveLength(3);
   });
 
-  it('prefers embedded session and falls back to encrypted manual Cookie when session expires', async () => {
+  it('opens external browser via openCloudLogin, parses pasted cURL, auto-enables sync, and pushes immediately', async () => {
     const dir = mkTempDir();
-    const vault = new OAuthVaultStore(dir);
-    const logger = new DiagnosticLogger(dir);
-    const nowMs = 1_797_148_800_000;
-    const settings: CloudSyncSettings = {
-      ...createDefaultCloudSyncSettings(),
-      enabled: true,
-    };
+    const openedUrls: string[] = [];
+    let openedMainCount = 0;
 
     const { transport, requests } = createFakeTransport({
-      hasSession: true,
-      onSession: () => ({ status: 401, bodyText: '{"error":"sign-in"}', headers: {} }),
       onCookie: (req, cookie) => {
-        expect(cookie).toBe('__Secure-next-auth.session-token=secret123');
+        expect(cookie).toBe('__Secure-next-auth.session-token=secret123; _puid=7');
         if (req.method === 'GET') {
           return {
             status: 200,
             bodyText: JSON.stringify({
-              records: [{ provider: 0, at: nowMs - 10_000, data: { short: 90 } }],
+              records: [{ provider: 0, at: 1_797_148_000_000, data: { short: 90 } }],
             }),
             headers: {},
           };
@@ -429,33 +509,54 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
       },
     });
 
-    const mgr = new CloudSyncManager({
-      getSettings: () => settings,
-      getLanguage: () => 'en',
-      getSnapshots: () => ({ codex: makeCodexSnap(75, nowMs) }),
-      vault,
-      transport,
-      logger,
-      sendExpiryNotification: () => {},
-      onStateChange: () => {},
-      now: () => nowMs,
-    });
+    const controller = new AppStateController(
+      dir,
+      {
+        getSystemLocale: () => 'en-US',
+        getSystemDarkMode: () => false,
+        getAppVersion: () => '1.0.0',
+        openExternal: async (url) => {
+          openedUrls.push(url);
+        },
+        openMainWindow: () => {
+          openedMainCount += 1;
+        },
+        sendNotification: () => {},
+        setLaunchAtLogin: () => {},
+        onStateBroadcast: () => {},
+      },
+      transport
+    );
 
-    const saveRes = await mgr.saveManualCookie('Cookie: __Secure-next-auth.session-token=secret123');
-    expect(saveRes.ok).toBe(true);
-    expect(mgr.getState().authStatus).toBe('connected');
-    expect(mgr.getState().authSource).toBe('cookie');
-    expect(mgr.getState().providers.codex.remoteData).toEqual({ short: 90 });
+    expect(controller.settingsStore.get().cloudSync.enabled).toBe(false);
+    expect(controller.getPayload().cloudConnectNonce).toBe(0);
 
-    const syncRes = await mgr.syncNow();
-    expect(syncRes.ok).toBe(true);
-    expect(syncRes.synced).toBe(1);
-    expect(requests.some((r) => r.via === 'cookie' && r.req.method === 'POST')).toBe(true);
+    // Clicking Sign in opens external browser and bumps cloudConnectNonce for the guided modal
+    const loginRes = await controller.openCloudLogin();
+    expect(loginRes.ok).toBe(true);
+    expect(openedUrls).toEqual([DEFAULT_CLOUD_BASE_URL]);
+    expect(openedMainCount).toBe(1);
+    expect(controller.getPayload().mainTab).toBe('settings');
+    expect(controller.getPayload().settingsSection).toBe('cloud');
+    expect(controller.getPayload().cloudConnectNonce).toBe(1);
+
+    // Pasting Copy as cURL saves encrypted Cookie, verifies via GET, and auto-enables Cloud Sync
+    const saveRes = await controller.saveCloudCookie(
+      `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -b '__Secure-next-auth.session-token=secret123; _puid=7'`
+    );
+    expect(saveRes).toEqual({ ok: true, verified: true });
+    expect(controller.settingsStore.get().cloudSync.enabled).toBe(true);
+    expect(controller.cloudSync.getState().authStatus).toBe('connected');
+    expect(controller.cloudSync.getState().providers.codex.remoteData).toEqual({ short: 90 });
+    expect(requests.some((r) => r.req.method === 'GET')).toBe(true);
+
+    controller.shutdown();
   });
 
-  it('pauses background sync on 401/302/HTML login gate and fires expiry notification once until re-auth', async () => {
+  it('pauses background sync on 401/302/HTML login gate and fires expiry notification once until fresh Cookie pasted', async () => {
     const dir = mkTempDir();
     const vault = new OAuthVaultStore(dir);
+    vault.setCloudCookie('session_token=old');
     const logger = new DiagnosticLogger(dir);
     let nowMs = 1_797_148_800_000;
     const settings: CloudSyncSettings = {
@@ -467,8 +568,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
     const notifications: Array<{ title: string; body: string }> = [];
 
     const { transport, requests } = createFakeTransport({
-      hasSession: true,
-      onSession: (req) => {
+      onCookie: (req) => {
         if (expireMode === 'redirect') {
           return {
             status: 302,
@@ -511,10 +611,12 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
     expect(requests.length).toBe(countBefore);
     expect(notifications).toHaveLength(1);
 
-    // User re-authenticates via embedded login window -> resumes cleanly!
+    // User pastes fresh cURL from external browser -> resumes cleanly!
     expireMode = 'ok';
-    const loggedIn = await mgr.probeSessionFromLoginWindow(`${DEFAULT_CLOUD_BASE_URL}/`);
-    expect(loggedIn).toBe(true);
+    const saved = await mgr.saveManualCookie(
+      `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -b 'session_token=fresh999'`
+    );
+    expect(saved).toEqual({ ok: true, verified: true });
     expect(mgr.getState().authStatus).toBe('connected');
     expect(mgr.getState().pausedForAuth).toBe(false);
 
@@ -534,6 +636,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
   it('backs off on HTTP 503 transient errors without marking session expired', async () => {
     const dir = mkTempDir();
     const vault = new OAuthVaultStore(dir);
+    vault.setCloudCookie('session_token=live123');
     const logger = new DiagnosticLogger(dir);
     let nowMs = 1_797_148_800_000;
     const settings: CloudSyncSettings = {
@@ -543,8 +646,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
 
     let failTransient = true;
     const { transport, requests } = createFakeTransport({
-      hasSession: true,
-      onSession: (req) => {
+      onCookie: (req) => {
         if (req.method === 'GET') {
           return { status: 200, bodyText: '{"records":[]}', headers: {} };
         }
@@ -590,6 +692,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
   it('clears all 4 cloud snapshots via DELETE /api/quota and resets dedupe fingerprints', async () => {
     const dir = mkTempDir();
     const vault = new OAuthVaultStore(dir);
+    vault.setCloudCookie('session_token=live123');
     const logger = new DiagnosticLogger(dir);
     let nowMs = 1_797_148_800_000;
     const settings: CloudSyncSettings = {
@@ -598,8 +701,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
     };
 
     const { transport, requests } = createFakeTransport({
-      hasSession: true,
-      onSession: (req) => {
+      onCookie: (req) => {
         if (req.method === 'GET') {
           return { status: 200, bodyText: '{"records":[]}', headers: {} };
         }
@@ -643,7 +745,7 @@ describe('CloudSyncManager protocol, deduplication, auth fallback, expiry & DELE
   });
 });
 
-describe('Cloud Cookie vault, settings migration, UA sanitization & redaction', () => {
+describe('Cloud Cookie vault, settings migration & diagnostic redaction', () => {
   it('sanitizes Cookie input, stores encrypted in vault, and redacts cookies from diagnostics', () => {
     expect(sanitizeCloudCookieInput('').ok).toBe(false);
     expect(sanitizeCloudCookieInput('line1=a\nline2=b').ok).toBe(false);
@@ -684,14 +786,5 @@ describe('Cloud Cookie vault, settings migration, UA sanitization & redaction', 
       commandCode: true,
       copilot: true,
     });
-  });
-
-  it('strips Electron and QuotaCheck tokens from embedded login window User-Agent', () => {
-    const ua = getCloudUserAgent(
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) QuotaCheck/1.0.0 Chrome/134.0.6998.205 Electron/35.7.5 Safari/537.36'
-    );
-    expect(ua).not.toContain('Electron/');
-    expect(ua).not.toContain('QuotaCheck/');
-    expect(ua).toContain('Chrome/134.0.6998.205');
   });
 });

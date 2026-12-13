@@ -1,10 +1,21 @@
 import { BrowserWindow, Menu, nativeImage, nativeTheme, Tray } from 'electron';
 import { tr } from '../shared/i18n';
 import { APP_PLACEHOLDER_LOGO } from '../shared/logos';
-import { buildMenuBarBadgeSvg } from '../shared/menubar-svg';
+import {
+  buildMenuBarBadgeSvg,
+  collectMenuBarSegments,
+  MENUBAR_FONT_FAMILY,
+  MENUBAR_FONT_SIZE,
+  MENUBAR_FONT_WEIGHT,
+} from '../shared/menubar-svg';
 import { PROVIDER_DESCRIPTORS } from '../shared/providers';
 import { formatMenuBarPercent } from '../shared/status';
-import type { AppStatePayload, ProviderId, QuotaSnapshot } from '../shared/types';
+import type {
+  AppStatePayload,
+  MenuBarWindowChoice,
+  ProviderId,
+  QuotaSnapshot,
+} from '../shared/types';
 
 export interface TrayCallbacks {
   onTogglePopover: () => void;
@@ -20,7 +31,41 @@ const RASTERIZER_HTML = `<!doctype html>
 <head><meta charset="utf-8" /></head>
 <body style="margin:0;padding:0;background:transparent;">
 <canvas id="c"></canvas>
+<svg id="measure-svg" xmlns="http://www.w3.org/2000/svg" width="1200" height="40" style="position:fixed;top:-200px;left:0;visibility:hidden;pointer-events:none;"></svg>
 <script>
+window.measureSvgTexts = function(texts, fontFamily, fontSize, fontWeight) {
+  var svg = document.getElementById('measure-svg');
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  ctx.font = fontWeight + ' ' + fontSize + 'px ' + fontFamily;
+  var result = {};
+  for (var i = 0; i < texts.length; i++) {
+    var text = texts[i];
+    var el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    el.setAttribute('x', '0');
+    el.setAttribute('y', '20');
+    el.setAttribute('font-family', fontFamily);
+    el.setAttribute('font-size', String(fontSize));
+    el.setAttribute('font-weight', String(fontWeight));
+    el.setAttribute('style', 'font-variant-numeric: tabular-nums;');
+    el.textContent = text;
+    svg.appendChild(el);
+    var svgLen = 0;
+    var bboxRight = 0;
+    try {
+      svgLen = el.getComputedTextLength() || 0;
+      var bbox = el.getBBox();
+      bboxRight = (bbox.x || 0) + (bbox.width || 0);
+    } catch (e) {}
+    svg.removeChild(el);
+    var cm = ctx.measureText(text);
+    var canvasWidth = cm.width || 0;
+    var canvasRight = typeof cm.actualBoundingBoxRight === 'number' ? cm.actualBoundingBoxRight : 0;
+    result[text] = Math.ceil(Math.max(svgLen, bboxRight, canvasWidth, canvasRight));
+  }
+  return result;
+};
+
 window.renderSvgToPng = function(svgString, width, height, scale) {
   return new Promise(function(resolve, reject) {
     var img = new Image();
@@ -32,7 +77,32 @@ window.renderSvgToPng = function(svgString, width, height, scale) {
       ctx.clearRect(0, 0, c.width, c.height);
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       ctx.drawImage(img, 0, 0, width, height);
-      resolve(c.toDataURL('image/png'));
+
+      // Compute rightmost non-transparent pixel column (in CSS pt) to detect any clipping
+      var maxAlphaX = -1;
+      try {
+        var imgData = ctx.getImageData(0, 0, c.width, c.height).data;
+        for (var x = c.width - 1; x >= 0; x--) {
+          var found = false;
+          for (var y = 0; y < c.height; y++) {
+            if (imgData[(y * c.width + x) * 4 + 3] > 8) {
+              found = true;
+              break;
+            }
+          }
+          if (found) {
+            maxAlphaX = x;
+            break;
+          }
+        }
+      } catch (e) {}
+
+      resolve({
+        dataUrl: c.toDataURL('image/png'),
+        pixelWidth: c.width,
+        pixelHeight: c.height,
+        rightmostInkPx: maxAlphaX,
+      });
     };
     img.onerror = function() { reject(new Error('SVG load failed')); };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString);
@@ -42,12 +112,24 @@ window.renderSvgToPng = function(svgString, width, height, scale) {
 </body>
 </html>`;
 
+export interface RasterizedBadgeMetrics {
+  width: number;
+  height: number;
+  pixelWidth: number;
+  pixelHeight: number;
+  rightmostInkPx: number;
+  rightMarginPx: number;
+  png: Buffer;
+  measured: Record<string, number>;
+}
+
 export class TrayManager {
   private tray: Tray | null = null;
   private rasterizer: BrowserWindow | null = null;
   private rasterizerReady: Promise<void> | null = null;
   private lastRenderKey = '';
   private lastRenderedSize: { width: number; height: number } | null = null;
+  private measuredTextWidths = new Map<string, number>();
   private renderSeq = 0;
   private readonly callbacks: TrayCallbacks;
 
@@ -163,11 +245,11 @@ export class TrayManager {
     }
 
     if (process.platform === 'darwin') {
-      const badge = buildMenuBarBadgeSvg(visibleProviders, snapshots, settings.menuBarWindow);
-      const renderKey = `mac:${badge.svg}`;
+      const segments = collectMenuBarSegments(visibleProviders, snapshots, settings.menuBarWindow);
+      const renderKey = `mac:${segments.map((s) => `${s.provider}:${s.text}`).join('|')}`;
       if (renderKey === this.lastRenderKey) return;
       this.lastRenderKey = renderKey;
-      await this.renderToMacStatusBar(badge.svg, badge.width, badge.height);
+      await this.renderToMacStatusBar(visibleProviders, snapshots, settings.menuBarWindow);
     } else {
       const isDark = nativeTheme.shouldUseDarkColors;
       const renderKey = `tray:${isDark ? 'dark' : 'light'}`;
@@ -179,10 +261,80 @@ export class TrayManager {
     }
   }
 
+  /**
+   * Renders a macOS status bar badge using exact Chromium glyph metrics and returns pixel metrics + PNG.
+   * Used both internally and by live smoke verification to assert zero right-edge clipping.
+   */
+  async rasterizeMacBadge(
+    visibleProviders: ProviderId[],
+    snapshots: Partial<Record<ProviderId, QuotaSnapshot>>,
+    windowChoice: MenuBarWindowChoice
+  ): Promise<RasterizedBadgeMetrics> {
+    this.ensureRasterizer();
+    await this.rasterizerReady;
+    if (!this.rasterizer || this.rasterizer.isDestroyed()) {
+      throw new Error('Rasterizer window unavailable');
+    }
+
+    const segments = collectMenuBarSegments(visibleProviders, snapshots, windowChoice);
+    const missingTexts = Array.from(
+      new Set(segments.map((s) => s.text).filter((t) => !this.measuredTextWidths.has(t)))
+    );
+
+    if (missingTexts.length > 0) {
+      const newlyMeasured = (await this.rasterizer.webContents.executeJavaScript(
+        `window.measureSvgTexts(${JSON.stringify(missingTexts)}, ${JSON.stringify(MENUBAR_FONT_FAMILY)}, ${MENUBAR_FONT_SIZE}, ${MENUBAR_FONT_WEIGHT})`
+      )) as Record<string, number>;
+      for (const [text, w] of Object.entries(newlyMeasured)) {
+        if (typeof w === 'number' && Number.isFinite(w) && w > 0) {
+          this.measuredTextWidths.set(text, w);
+        }
+      }
+    }
+
+    const badge = buildMenuBarBadgeSvg(
+      visibleProviders,
+      snapshots,
+      windowChoice,
+      this.measuredTextWidths
+    );
+    const scale = 2;
+    const rendered = (await this.rasterizer.webContents.executeJavaScript(
+      `window.renderSvgToPng(${JSON.stringify(badge.svg)}, ${badge.width}, ${badge.height}, ${scale})`
+    )) as {
+      dataUrl: string;
+      pixelWidth: number;
+      pixelHeight: number;
+      rightmostInkPx: number;
+    };
+
+    const base64 = rendered.dataUrl.replace(/^data:image\/png;base64,/, '');
+    const png = Buffer.from(base64, 'base64');
+    const measured: Record<string, number> = {};
+    for (const seg of segments) {
+      const w = this.measuredTextWidths.get(seg.text);
+      if (w !== undefined) measured[seg.text] = w;
+    }
+
+    return {
+      width: badge.width,
+      height: badge.height,
+      pixelWidth: rendered.pixelWidth,
+      pixelHeight: rendered.pixelHeight,
+      rightmostInkPx: rendered.rightmostInkPx,
+      rightMarginPx:
+        rendered.rightmostInkPx >= 0
+          ? rendered.pixelWidth - 1 - rendered.rightmostInkPx
+          : rendered.pixelWidth,
+      png,
+      measured,
+    };
+  }
+
   private ensureRasterizer(): void {
     if (this.rasterizer && !this.rasterizer.isDestroyed()) return;
     this.rasterizer = new BrowserWindow({
-      width: 600,
+      width: 1200,
       height: 60,
       show: false,
       frame: false,
@@ -200,36 +352,28 @@ export class TrayManager {
   }
 
   private async renderToMacStatusBar(
-    svg: string,
-    width: number,
-    height: number
+    visibleProviders: ProviderId[],
+    snapshots: Partial<Record<ProviderId, QuotaSnapshot>>,
+    windowChoice: MenuBarWindowChoice
   ): Promise<void> {
     const seq = ++this.renderSeq;
     try {
-      this.ensureRasterizer();
-      await this.rasterizerReady;
-      if (!this.rasterizer || this.rasterizer.isDestroyed() || seq !== this.renderSeq) return;
+      const result = await this.rasterizeMacBadge(visibleProviders, snapshots, windowChoice);
+      if (!this.tray || this.tray.isDestroyed() || seq !== this.renderSeq) return;
 
       const scale = 2;
-      const dataUrl = (await this.rasterizer.webContents.executeJavaScript(
-        `window.renderSvgToPng(${JSON.stringify(svg)}, ${width}, ${height}, ${scale})`
-      )) as string;
-
-      if (!this.tray || this.tray.isDestroyed() || seq !== this.renderSeq) return;
-      const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
-      const pngBuffer = Buffer.from(base64, 'base64');
       const img = nativeImage.createEmpty();
       img.addRepresentation({
         scaleFactor: scale,
-        width,
-        height,
-        buffer: pngBuffer,
+        width: result.width,
+        height: result.height,
+        buffer: result.png,
       });
       img.setTemplateImage(true);
       this.tray.setImage(img);
-      this.lastRenderedSize = { width, height };
+      this.lastRenderedSize = { width: result.width, height: result.height };
     } catch {
-      // Fallback: leave current icon and use plain title text if rasterization ever fails
+      // Fallback: leave current icon if rasterization fails
     }
   }
 
@@ -241,11 +385,11 @@ export class TrayManager {
       if (!this.rasterizer || this.rasterizer.isDestroyed() || seq !== this.renderSeq) return;
 
       const scale = 2;
-      const dataUrl = (await this.rasterizer.webContents.executeJavaScript(
+      const rendered = (await this.rasterizer.webContents.executeJavaScript(
         `window.renderSvgToPng(${JSON.stringify(svg)}, ${width}, ${height}, ${scale})`
-      )) as string;
+      )) as { dataUrl: string };
       if (!this.tray || this.tray.isDestroyed() || seq !== this.renderSeq) return;
-      const pngBuffer = Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
+      const pngBuffer = Buffer.from(rendered.dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
       const img = nativeImage.createEmpty();
       img.addRepresentation({ scaleFactor: scale, width, height, buffer: pngBuffer });
       this.tray.setImage(img);

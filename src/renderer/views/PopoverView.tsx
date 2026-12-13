@@ -293,7 +293,7 @@ export const PopoverView: React.FC = () => {
         ? 'var(--status-low)'
         : 'var(--status-empty)';
 
-  const cloudConfigured = cloudSync.sessionAvailable || cloudSync.manualCookieConfigured;
+  const cloudConfigured = cloudSync.manualCookieConfigured;
   const cloudExpired = cloudSync.pausedForAuth || cloudSync.authStatus === 'expired';
   const cloudDotColor = !settings.cloudSync.enabled
     ? 'var(--text-tertiary)'

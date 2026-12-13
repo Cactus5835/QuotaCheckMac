@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  ClipboardPaste,
   Cloud,
   Copy,
   Download,
@@ -24,6 +25,7 @@ import {
   CLOUD_SYNC_PROVIDERS,
   DEFAULT_CLOUD_BASE_URL,
   normalizeCloudBaseUrl,
+  parseCloudCredentialInput,
 } from '@shared/cloud-sync';
 import { authModeLabel, formatRelativeAge, tr } from '@shared/i18n';
 import { PROVIDER_DESCRIPTORS } from '@shared/providers';
@@ -108,6 +110,8 @@ const ToggleSwitch: React.FC<{
   </button>
 );
 
+let handledCloudConnectNonce = 0;
+
 export const SettingsView: React.FC<{
   state: AppStatePayload;
   section: SettingsSection;
@@ -150,6 +154,18 @@ export const SettingsView: React.FC<{
     setCloudUrlDraft(settings.cloudSync.baseUrl);
     setCloudUrlError(null);
   }, [settings.cloudSync.baseUrl]);
+
+  useEffect(() => {
+    if (
+      section === 'cloud' &&
+      state.cloudConnectPrompt &&
+      state.cloudConnectNonce > 0 &&
+      state.cloudConnectNonce !== handledCloudConnectNonce
+    ) {
+      handledCloudConnectNonce = state.cloudConnectNonce;
+      setCloudCookieModal((prev) => prev ?? { value: '' });
+    }
+  }, [section, state.cloudConnectPrompt, state.cloudConnectNonce]);
 
   const moveService = (id: ProviderId, direction: -1 | 1) => {
     const order = [...settings.serviceOrder];
@@ -225,18 +241,58 @@ export const SettingsView: React.FC<{
     if (!res.ok) {
       setCloudCookieModal({
         ...cloudCookieModal,
-        error: res.error || tr(lang, 'Invalid Cookie', 'Cookie 格式无效'),
+        error: res.error || tr(lang, 'Invalid cURL or Cookie format', 'cURL 或 Cookie 格式无效'),
+      });
+      return;
+    }
+    if (!res.verified) {
+      setCloudCookieModal({
+        ...cloudCookieModal,
+        error:
+          res.error ||
+          tr(
+            lang,
+            'Saved Cookie could not be verified — please sign in in your external browser and paste a fresh cURL request.',
+            '校验失败：请确认已在外部浏览器完成登录，并重新复制最新的 cURL 或 Cookie。'
+          ),
       });
       return;
     }
     setCloudCookieModal(null);
-    if (res.error) {
-      setCloudNotice({ ok: false, text: res.error });
-    } else {
-      setCloudNotice({
-        ok: true,
-        text: tr(lang, 'Cloud Cookie saved and verified.', '云端 Cookie 已加密保存并校验成功。'),
-      });
+    setCloudNotice({
+      ok: true,
+      text: tr(
+        lang,
+        'Cloud connected! Automatic sync is enabled and pushing current quotas.',
+        '云端验证成功！已自动开启云端同步并开始推送当前额度。'
+      ),
+    });
+  };
+
+  const handlePasteClipboardToCloudModal = async () => {
+    try {
+      const text = await window.quotaCheck.readClipboardText();
+      if (!text || !text.trim()) {
+        setCloudCookieModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                error: tr(lang, 'Clipboard is empty.', '剪贴板为空，请先在外部浏览器复制 cURL 或 Cookie。'),
+              }
+            : prev
+        );
+        return;
+      }
+      setCloudCookieModal({ value: text, error: undefined });
+    } catch {
+      setCloudCookieModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              error: tr(lang, 'Could not read clipboard — press ⌘V / Ctrl+V to paste.', '读取剪贴板失败，请直接按 ⌘V / Ctrl+V 粘贴。'),
+            }
+          : prev
+      );
     }
   };
 
@@ -1065,13 +1121,8 @@ export const SettingsView: React.FC<{
                               : tr(lang, 'Signed Out', '未登录')}
                     </span>
                     {cloudSync.authSource !== 'none' && (
-                      <span
-                        className="auth-pill"
-                        data-cat={cloudSync.authSource === 'session' ? 'oauth' : 'manual'}
-                      >
-                        {cloudSync.authSource === 'session'
-                          ? tr(lang, 'Browser Session', '内置会话')
-                          : 'Cookie'}
+                      <span className="auth-pill" data-cat="manual">
+                        {tr(lang, 'External Browser Cookie', '外部浏览器 Cookie')}
                       </span>
                     )}
                   </div>
@@ -1106,12 +1157,10 @@ export const SettingsView: React.FC<{
                       }
                     }}
                   >
-                    <LogIn size={12} />
+                    <ExternalLink size={12} />
                     {cloudSync.authStatus === 'expired'
-                      ? tr(lang, 'Re-sign in to Cloud', '重新登录云端')
-                      : cloudSync.sessionAvailable
-                        ? tr(lang, 'Open Login Window', '打开登录窗口')
-                        : tr(lang, 'Sign in to Cloud', '登录云端')}
+                      ? tr(lang, 'Re-sign in in External Browser', '在外部浏览器重新登录')
+                      : tr(lang, 'Sign in in External Browser', '在外部浏览器登录')}
                   </button>
 
                   <button
@@ -1121,19 +1170,9 @@ export const SettingsView: React.FC<{
                   >
                     <KeyRound size={12} />
                     {cloudSync.manualCookieConfigured
-                      ? tr(lang, 'Update Cookie', '更新手动 Cookie')
-                      : tr(lang, 'Paste Cookie', '手动粘贴 Cookie')}
+                      ? tr(lang, 'Update cURL / Cookie', '更新 cURL / Cookie')
+                      : tr(lang, 'Paste cURL / Cookie', '粘贴 cURL / Cookie')}
                   </button>
-
-                  {cloudSync.manualCookieConfigured && (
-                    <button
-                      className="btn btn-sm btn-danger"
-                      disabled={cloudBusy}
-                      onClick={() => void window.quotaCheck.clearCloudCookie()}
-                    >
-                      {tr(lang, 'Clear Cookie', '清除 Cookie')}
-                    </button>
-                  )}
 
                   <button
                     className="btn btn-sm"
@@ -1147,14 +1186,14 @@ export const SettingsView: React.FC<{
                     {tr(lang, 'Check Status', '检测连接')}
                   </button>
 
-                  {cloudSync.sessionAvailable && (
+                  {cloudSync.manualCookieConfigured && (
                     <button
                       className="btn btn-sm btn-danger"
                       disabled={cloudBusy}
-                      onClick={() => void window.quotaCheck.logoutCloudSession()}
+                      onClick={() => void window.quotaCheck.clearCloudCookie()}
                     >
                       <LogOut size={12} />
-                      {tr(lang, 'Sign out', '退出会话')}
+                      {tr(lang, 'Disconnect', '断开连接')}
                     </button>
                   )}
                 </div>
@@ -1316,7 +1355,7 @@ export const SettingsView: React.FC<{
                           cloudBusy ||
                           status.inFlight ||
                           !hasLocalSnap ||
-                          (!cloudSync.sessionAvailable && !cloudSync.manualCookieConfigured)
+                          !cloudSync.manualCookieConfigured
                         }
                         title={tr(lang, 'Push this service now', '立即推送该平台')}
                         onClick={() => void handleCloudSyncNow(id)}
@@ -1361,11 +1400,7 @@ export const SettingsView: React.FC<{
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <button
                     className="btn btn-sm btn-danger"
-                    disabled={
-                      cloudBusy ||
-                      cloudSync.syncing ||
-                      (!cloudSync.sessionAvailable && !cloudSync.manualCookieConfigured)
-                    }
+                    disabled={cloudBusy || cloudSync.syncing || !cloudSync.manualCookieConfigured}
                     onClick={() => setClearCloudConfirmOpen(true)}
                   >
                     <Trash2 size={12} />
@@ -1373,11 +1408,7 @@ export const SettingsView: React.FC<{
                   </button>
                   <button
                     className="btn btn-primary btn-sm"
-                    disabled={
-                      cloudBusy ||
-                      cloudSync.syncing ||
-                      (!cloudSync.sessionAvailable && !cloudSync.manualCookieConfigured)
-                    }
+                    disabled={cloudBusy || cloudSync.syncing || !cloudSync.manualCookieConfigured}
                     onClick={() => void handleCloudSyncNow()}
                   >
                     <Upload size={12} className={cloudSync.syncing ? 'spin' : undefined} />
@@ -1638,54 +1669,183 @@ export const SettingsView: React.FC<{
         </div>
       )}
 
-      {/* Manual Cloud Cookie Fallback Modal */}
-      {cloudCookieModal && (
-        <div className="modal-backdrop" onClick={() => setCloudCookieModal(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>
-              {tr(lang, 'Manual Cloud Session Cookie', '手动配置云端 Cookie（兜底）')}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.45 }}>
-              {tr(
-                lang,
-                'In a signed-in browser tab, open DevTools → Network → select /api/quota → copy the Request Cookie header value. Stored encrypted locally via safeStorage and automatically redacted from logs.',
-                '在已登录看板的浏览器中打开开发者工具 → Network → 找到 /api/quota 请求 → 复制请求头中的 Cookie 内容。Cookie 将通过系统 safeStorage 加密保存在本地，且不会出现在诊断日志中。'
-              )}
-            </div>
-            <input
-              className="input mono"
-              type="password"
-              autoFocus
-              style={{ width: '100%', marginTop: 12 }}
-              placeholder="name=value; other=value"
-              value={cloudCookieModal.value}
-              onChange={(e) =>
-                setCloudCookieModal({ value: e.target.value, error: undefined })
-              }
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void handleSaveCloudCookie();
-              }}
-            />
-            {cloudCookieModal.error && (
-              <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 6 }}>
-                {cloudCookieModal.error}
+      {/* External Browser Cloud Connect Modal */}
+      {cloudCookieModal && (() => {
+        const preview = cloudCookieModal.value.trim()
+          ? parseCloudCredentialInput(cloudCookieModal.value)
+          : null;
+        const configuredUrl = normalizeCloudBaseUrl(settings.cloudSync.baseUrl);
+        const hostMismatch =
+          preview?.ok &&
+          preview.detectedOrigin &&
+          configuredUrl.ok &&
+          preview.detectedOrigin !== configuredUrl.origin;
+
+        const formatLabel = preview?.ok
+          ? preview.format === 'curl'
+            ? 'Copy as cURL'
+            : preview.format === 'fetch'
+              ? 'Copy as fetch'
+              : preview.format === 'headers'
+                ? tr(lang, 'Request Headers', '请求头')
+                : 'Cookie'
+          : '';
+
+        return (
+          <div className="modal-backdrop" onClick={() => setCloudCookieModal(null)}>
+            <div
+              className="modal-card"
+              style={{ width: 520, maxWidth: '94vw' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ fontSize: 14.5, fontWeight: 600 }}>
+                  {tr(lang, 'Connect Cloud via External Browser', '通过外部浏览器连接云端')}
+                </div>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    if (configuredUrl.ok) {
+                      void window.quotaCheck.openExternal(configuredUrl.baseUrl);
+                    }
+                  }}
+                >
+                  <ExternalLink size={11} />
+                  {tr(lang, 'Open Login Page', '重新打开登录页')}
+                </button>
               </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-              <button className="btn" onClick={() => setCloudCookieModal(null)}>
-                {tr(lang, 'Cancel', '取消')}
-              </button>
-              <button
-                className="btn btn-primary"
-                disabled={cloudBusy}
-                onClick={() => void handleSaveCloudCookie()}
+
+              <div className="cloud-connect-steps">
+                <div>
+                  <strong>1.</strong>{' '}
+                  {tr(
+                    lang,
+                    'Sign in to your QuotaCheck cloud dashboard in your default external browser.',
+                    '在系统默认外部浏览器中完成云端看板登录。'
+                  )}
+                </div>
+                <div>
+                  <strong>2.</strong>{' '}
+                  {tr(
+                    lang,
+                    'Open DevTools (⌘⌥I / F12) → Network → refresh page or click /api/quota → Right-click → Copy as cURL (or copy Cookie header), then paste below.',
+                    '打开浏览器开发者工具（⌘⌥I / F12）→ Network → 刷新页面或选中 /api/quota 请求 → 右键「Copy as cURL」（或复制 Cookie 请求头），粘贴到下方。'
+                  )}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginTop: 12,
+                  marginBottom: 6,
+                }}
               >
-                {tr(lang, 'Save & Verify', '加密保存并校验')}
-              </button>
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  {tr(lang, 'Paste cURL, fetch (Node.js), Request Headers, or Cookie:', '支持粘贴 cURL / fetch (Node.js) / 请求头 / 原始 Cookie：')}
+                </span>
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  disabled={cloudBusy}
+                  onClick={() => void handlePasteClipboardToCloudModal()}
+                >
+                  <ClipboardPaste size={12} />
+                  {tr(lang, 'Paste from Clipboard', '从剪贴板填充')}
+                </button>
+              </div>
+
+              <textarea
+                className="cloud-textarea mono"
+                rows={4}
+                autoFocus
+                spellCheck={false}
+                placeholder={tr(
+                  lang,
+                  "curl 'https://.../api/quota' -b '...'  OR  Cookie: name=value; ...",
+                  "curl 'https://.../api/quota' -b '...'  或  Cookie: name=value; ..."
+                )}
+                value={cloudCookieModal.value}
+                onChange={(e) =>
+                  setCloudCookieModal({ value: e.target.value, error: undefined })
+                }
+              />
+
+              {preview?.ok && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                  <span className="auth-pill" data-cat="local">
+                    ✓{' '}
+                    {tr(
+                      lang,
+                      `Parsed ${preview.cookieCount} cookie(s) from ${formatLabel}`,
+                      `已从 ${formatLabel} 提取 ${preview.cookieCount} 项 Cookie`
+                    )}
+                  </span>
+                  {hostMismatch && (
+                    <span style={{ fontSize: 11, color: 'var(--status-low)' }}>
+                      {tr(
+                        lang,
+                        `Note: cURL host (${preview.detectedOrigin}) differs from configured URL`,
+                        `提示：粘贴的请求域名（${preview.detectedOrigin}）与当前配置的云端地址不同`
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {preview && !preview.ok && !cloudCookieModal.error && (
+                <div style={{ color: 'var(--status-low)', fontSize: 11.5, marginTop: 6 }}>
+                  {preview.reason === 'missingCookieInFetch'
+                    ? tr(
+                        lang,
+                        preview.error,
+                        '浏览器的「Copy as fetch」默认隐藏 HttpOnly Cookie，请改用「Copy as cURL」或「Copy as fetch (Node.js)」。'
+                      )
+                    : preview.reason === 'missingCookieInCurl'
+                      ? tr(
+                          lang,
+                          preview.error,
+                          '未在 cURL 中找到 Cookie，请确认已在外部浏览器登录并复制 /api/quota 或页面请求。'
+                        )
+                      : tr(lang, preview.error, '未识别到有效 Cookie，请尝试右键请求「Copy as cURL」。')}
+                </div>
+              )}
+
+              {cloudCookieModal.error && (
+                <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 6 }}>
+                  {cloudCookieModal.error}
+                </div>
+              )}
+
+              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 8 }}>
+                {tr(
+                  lang,
+                  'Stored encrypted locally via OS safeStorage and automatically redacted from diagnostic logs.',
+                  '仅保存在本机系统 safeStorage 加密凭据库，诊断日志中自动脱敏。'
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                <button className="btn" onClick={() => setCloudCookieModal(null)}>
+                  {tr(lang, 'Cancel', '取消')}
+                </button>
+                <button
+                  className="btn btn-primary"
+                  disabled={cloudBusy || !cloudCookieModal.value.trim()}
+                  onClick={() => void handleSaveCloudCookie()}
+                >
+                  {cloudBusy
+                    ? tr(lang, 'Verifying…', '验证中…')
+                    : tr(lang, 'Verify & Enable Sync', '验证并开启同步')}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Confirm DELETE /api/quota Modal */}
       {clearCloudConfirmOpen && (

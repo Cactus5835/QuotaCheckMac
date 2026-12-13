@@ -55,13 +55,7 @@ export interface AppStateHooks {
   getSystemDarkMode: () => boolean;
   getAppVersion: () => string;
   openExternal: BrowserOpener;
-  openCloudLoginWindow?: (
-    targetUrl: string,
-    callbacks: {
-      onCheckLogin: (url: string) => Promise<boolean>;
-      onClosed: () => void;
-    }
-  ) => void;
+  openMainWindow?: () => void;
   sendNotification: (
     title: string,
     body: string,
@@ -205,6 +199,8 @@ export class AppStateController {
   private serviceStatuses: Partial<Record<ProviderId, ServiceStatusSnapshot>> = {};
   private mainTab: MainTab = 'history';
   private settingsSection: SettingsSection = 'services';
+  private cloudConnectNonce = 0;
+  private cloudConnectPrompt = false;
   private statusGeneration = 0;
 
   constructor(dataDir: string, hooks: AppStateHooks, cloudTransport?: CloudTransport) {
@@ -321,6 +317,8 @@ export class AppStateController {
       oauthFlows: this.oauthManager.getStates(),
       mainTab: this.mainTab,
       settingsSection: this.settingsSection,
+      cloudConnectNonce: this.cloudConnectNonce,
+      cloudConnectPrompt: this.cloudConnectPrompt,
       isRefreshing,
     };
   }
@@ -328,6 +326,7 @@ export class AppStateController {
   setNavigation(tab: MainTab, section?: SettingsSection): void {
     this.mainTab = tab;
     if (section) this.settingsSection = section;
+    this.cloudConnectPrompt = false;
     this.broadcast();
   }
 
@@ -639,38 +638,38 @@ export class AppStateController {
     if (!urlInfo.ok) {
       return { ok: false, error: urlInfo.error };
     }
-    if (!this.hooks.openCloudLoginWindow) {
-      return { ok: false, error: 'Cloud login window is unavailable in this environment' };
+    try {
+      await this.hooks.openExternal(urlInfo.baseUrl);
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
-    await this.cloudSync.onProxyChanged(settings.proxy);
-    this.hooks.openCloudLoginWindow(urlInfo.baseUrl, {
-      onCheckLogin: async (currentUrl) => {
-        const loggedIn = await this.cloudSync.probeSessionFromLoginWindow(currentUrl);
-        if (loggedIn) {
-          const latest = this.settingsStore.get();
-          if (!latest.cloudSync.enabled) {
-            this.settingsStore.update({
-              cloudSync: { ...latest.cloudSync, enabled: true },
-            });
-            this.broadcast();
-          }
-          void this.cloudSync.syncNow();
-        }
-        return loggedIn;
-      },
-      onClosed: () => {
-        void this.cloudSync.onLoginWindowClosed();
-      },
-    });
+    this.mainTab = 'settings';
+    this.settingsSection = 'cloud';
+    this.cloudConnectPrompt = true;
+    this.cloudConnectNonce += 1;
+    this.hooks.openMainWindow?.();
+    this.broadcast();
     return { ok: true };
   }
 
-  async logoutCloudSession(): Promise<void> {
-    await this.cloudSync.logoutSession();
-  }
-
-  async saveCloudCookie(rawCookie: string): Promise<{ ok: boolean; error?: string }> {
-    return this.cloudSync.saveManualCookie(rawCookie);
+  async saveCloudCookie(
+    rawCookieOrCurl: string
+  ): Promise<{ ok: boolean; verified?: boolean; error?: string }> {
+    const res = await this.cloudSync.saveManualCookie(rawCookieOrCurl);
+    if (res.ok && res.verified) {
+      const latest = this.settingsStore.get();
+      if (!latest.cloudSync.enabled) {
+        this.settingsStore.update({
+          cloudSync: { ...latest.cloudSync, enabled: true },
+        });
+        this.broadcast();
+      }
+      void this.cloudSync.syncNow();
+    }
+    return res;
   }
 
   async clearCloudCookie(): Promise<void> {

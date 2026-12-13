@@ -78,7 +78,7 @@ export type CloudAuthStatus =
   | 'checking'
   | 'error';
 
-export type CloudAuthSource = 'session' | 'cookie' | 'none';
+export type CloudAuthSource = 'cookie' | 'none';
 
 export type CloudErrorCode =
   | 'auth'
@@ -102,7 +102,6 @@ export interface CloudProviderSyncStatus {
 export interface CloudSyncRuntimeState {
   authStatus: CloudAuthStatus;
   authSource: CloudAuthSource;
-  sessionAvailable: boolean;
   manualCookieConfigured: boolean;
   pausedForAuth: boolean;
   syncing: boolean;
@@ -371,6 +370,8 @@ export interface AppStatePayload {
   oauthFlows: Partial<Record<ProviderId, OAuthFlowState>>;
   mainTab: MainTab;
   settingsSection: SettingsSection;
+  cloudConnectNonce: number;
+  cloudConnectPrompt: boolean;
   isRefreshing: boolean;
 }
 
@@ -402,12 +403,14 @@ export interface QuotaCheckBridge {
   clearManualCredential: (provider: ProviderId) => Promise<void>;
   testProxy: (proxy: GlobalProxyConfig) => Promise<ProxyTestResult>;
   openCloudLogin: () => Promise<{ ok: boolean; error?: string }>;
-  logoutCloudSession: () => Promise<void>;
-  saveCloudCookie: (cookie: string) => Promise<{ ok: boolean; error?: string }>;
+  saveCloudCookie: (
+    cookieOrCurl: string
+  ) => Promise<{ ok: boolean; verified?: boolean; error?: string }>;
   clearCloudCookie: () => Promise<void>;
   testCloudConnection: () => Promise<CloudSyncActionResult>;
   syncCloudNow: (provider?: CloudSyncProviderId) => Promise<CloudSyncActionResult>;
   clearCloudSnapshots: () => Promise<CloudSyncActionResult>;
+  readClipboardText: () => Promise<string>;
   openMainWindow: (tab: MainTab, section?: SettingsSection) => Promise<void>;
   hidePopover: () => Promise<void>;
   setFloatingHudPosition: (pos: FloatingHudPosition) => Promise<void>;

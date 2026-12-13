@@ -67,6 +67,82 @@ describe('macOS Status Bar Badge SVG & Window Selection', () => {
     expect(selectMenuBarLimits(cursorSnap, 'weekly').map((l) => l.id)).toEqual(['cursor-total']);
   });
 
+  it('uses real measured glyph widths with right-edge safety padding for 3-provider dual-window badges', () => {
+    const threeSnaps: Partial<Record<ProviderId, QuotaSnapshot>> = {
+      codex: {
+        ...codexSnap,
+        primaryLimit: {
+          ...codexSnap.primaryLimit!,
+          window: { usedPercent: 17, remainingPercent: 83 },
+        },
+        secondaryLimit: {
+          ...codexSnap.secondaryLimit!,
+          window: { usedPercent: 49, remainingPercent: 51 },
+        },
+      },
+      antigravity: {
+        provider: 'antigravity',
+        primaryLimit: {
+          id: 'gemini-5h',
+          kind: 'fiveHour',
+          displayName: '5H',
+          window: { usedPercent: 33, remainingPercent: 67 },
+        },
+        secondaryLimit: {
+          id: 'gemini-weekly',
+          kind: 'weekly',
+          displayName: 'WK',
+          window: { usedPercent: 8, remainingPercent: 92 },
+        },
+        auxiliaryLimits: [],
+        modelLimits: [],
+        fetchedAt: '2026-12-13T10:00:00Z',
+      },
+      commandCode: {
+        provider: 'commandCode',
+        primaryLimit: {
+          id: 'command-code-five-hour',
+          kind: 'fiveHour',
+          displayName: '5H',
+          window: { usedPercent: 0, remainingPercent: 100 },
+        },
+        secondaryLimit: {
+          id: 'command-code-weekly',
+          kind: 'weekly',
+          displayName: 'WK',
+          window: { usedPercent: 100, remainingPercent: 0 },
+        },
+        auxiliaryLimits: [],
+        modelLimits: [],
+        fetchedAt: '2026-12-13T10:00:00Z',
+      },
+    };
+
+    const measured = new Map<string, number>([
+      ['83%/51%', 62],
+      ['67%/92%', 62],
+      ['100%/0%', 64],
+    ]);
+    const badge = buildMenuBarBadgeSvg(
+      ['codex', 'antigravity', 'commandCode'],
+      threeSnaps,
+      'both',
+      measured
+    );
+    expect(badge.segments.map((s) => s.text)).toEqual(['83%/51%', '67%/92%', '100%/0%']);
+    // 3 icons (45) + 3 icon-text gaps (12) + 2 segment gaps (22) + measured texts (64+64+66) + 2 horizontal pads (8) = 281
+    expect(badge.width).toBeGreaterThanOrEqual(275);
+    expect(badge.svg).toContain('100%/0%');
+
+    // Even fallback estimate (without DOM measurements) must leave ample room for 3 dual-window segments
+    const fallbackBadge = buildMenuBarBadgeSvg(
+      ['codex', 'antigravity', 'commandCode'],
+      threeSnaps,
+      'both'
+    );
+    expect(fallbackBadge.width).toBeGreaterThanOrEqual(268);
+  });
+
   it('computes Popover header health status and global network-unavailable detection', () => {
     const settings = createDefaultSettings();
     const nowMs = Date.parse('2026-12-13T10:05:00Z');

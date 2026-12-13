@@ -1,7 +1,3 @@
-# Reference files in workspace (kept locally, not tracked)
-cc-bar/
-quotaflow.py
-
 # Dependencies & caches
 node_modules/
 .vite/

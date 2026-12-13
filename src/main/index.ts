@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   app,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -162,7 +163,6 @@ function registerIpcHandlers(): void {
     appState?.testProxy(proxy)
   );
   ipcMain.handle('cloud:open-login', () => appState?.openCloudLogin());
-  ipcMain.handle('cloud:logout-session', () => appState?.logoutCloudSession());
   ipcMain.handle('cloud:save-cookie', (_e, cookie: string) => appState?.saveCloudCookie(cookie));
   ipcMain.handle('cloud:clear-cookie', () => appState?.clearCloudCookie());
   ipcMain.handle('cloud:test-connection', () => appState?.testCloudConnection());
@@ -170,6 +170,7 @@ function registerIpcHandlers(): void {
     appState?.syncCloudNow(provider)
   );
   ipcMain.handle('cloud:clear-snapshots', () => appState?.clearCloudSnapshots());
+  ipcMain.handle('clipboard:read-text', () => clipboard.readText());
   ipcMain.handle('window:open-main', (_e, tab: MainTab, section?: SettingsSection) => {
     appState?.setNavigation(tab, section);
     windowManager?.openMainWindow();
@@ -259,8 +260,8 @@ void app.whenReady().then(async () => {
     getSystemDarkMode: () => nativeTheme.shouldUseDarkColors,
     getAppVersion: () => app.getVersion(),
     openExternal: (url) => shell.openExternal(url),
-    openCloudLoginWindow: (targetUrl, callbacks) => {
-      windowManager?.openCloudLoginWindow(targetUrl, callbacks);
+    openMainWindow: () => {
+      windowManager?.openMainWindow();
     },
     sendNotification: (title, body, target) => {
       if (Notification.isSupported()) {
@@ -423,7 +424,9 @@ void app.whenReady().then(async () => {
                 baseUrl: origin,
               },
             });
-            await appState!.saveCloudCookie('session_test=abc123');
+            await appState!.saveCloudCookie(
+              `curl '${origin}/api/quota' \\\n  -H 'accept: application/json' \\\n  -b 'session_test=abc123; _puid=42'`
+            );
             await appState!.cloudSync.onProviderSnapshotUpdated('codex', {
               provider: 'codex',
               primaryLimit: {
@@ -442,7 +445,9 @@ void app.whenReady().then(async () => {
             const delReq = seen.find((s) => s.method === 'DELETE');
             const originMatched =
               postReq?.headers.origin === origin && delReq?.headers.origin === origin;
-            const cookieMatched = seen.every((s) => s.headers.cookie === 'session_test=abc123');
+            const cookieMatched = seen.every(
+              (s) => s.headers.cookie === 'session_test=abc123; _puid=42'
+            );
             const quotaHeaderMatched =
               postReq?.headers['x-quotacheck'] === '1' &&
               delReq?.headers['x-quotacheck'] === '1' &&
@@ -479,6 +484,92 @@ void app.whenReady().then(async () => {
         });
       });
 
+      // Verify macOS status bar 3-provider dual-window badge (83%/51%, 67%/92%, 100%/0%) renders with zero right-edge clipping
+      let badgeCheck: {
+        ok: boolean;
+        width: number;
+        height: number;
+        pixelWidth: number;
+        rightmostInkPx: number;
+        rightMarginPx: number;
+        measured: Record<string, number>;
+      } | null = null;
+      if (process.platform === 'darwin') {
+        const badge = await trayManager.rasterizeMacBadge(
+          ['codex', 'antigravity', 'commandCode'],
+          {
+            codex: {
+              provider: 'codex',
+              primaryLimit: {
+                id: 'five-hour',
+                kind: 'fiveHour',
+                displayName: '5H',
+                window: { usedPercent: 17, remainingPercent: 83 },
+              },
+              secondaryLimit: {
+                id: 'weekly',
+                kind: 'weekly',
+                displayName: 'WK',
+                window: { usedPercent: 49, remainingPercent: 51 },
+              },
+              auxiliaryLimits: [],
+              modelLimits: [],
+              fetchedAt: new Date().toISOString(),
+            },
+            antigravity: {
+              provider: 'antigravity',
+              primaryLimit: {
+                id: 'gemini-5h',
+                kind: 'fiveHour',
+                displayName: 'Gemini 5H',
+                window: { usedPercent: 33, remainingPercent: 67 },
+              },
+              secondaryLimit: {
+                id: 'gemini-weekly',
+                kind: 'weekly',
+                displayName: 'Gemini WK',
+                window: { usedPercent: 8, remainingPercent: 92 },
+              },
+              auxiliaryLimits: [],
+              modelLimits: [],
+              fetchedAt: new Date().toISOString(),
+            },
+            commandCode: {
+              provider: 'commandCode',
+              primaryLimit: {
+                id: 'command-code-five-hour',
+                kind: 'fiveHour',
+                displayName: '5H',
+                window: { usedPercent: 0, remainingPercent: 100 },
+              },
+              secondaryLimit: {
+                id: 'command-code-weekly',
+                kind: 'weekly',
+                displayName: 'WK',
+                window: { usedPercent: 100, remainingPercent: 0 },
+              },
+              auxiliaryLimits: [],
+              modelLimits: [],
+              fetchedAt: new Date().toISOString(),
+            },
+          },
+          'both'
+        );
+        if (process.env.QUOTACHECK_BADGE_OUT) {
+          fs.mkdirSync(path.dirname(process.env.QUOTACHECK_BADGE_OUT), { recursive: true });
+          fs.writeFileSync(process.env.QUOTACHECK_BADGE_OUT, badge.png);
+        }
+        badgeCheck = {
+          ok: badge.rightMarginPx >= 4,
+          width: badge.width,
+          height: badge.height,
+          pixelWidth: badge.pixelWidth,
+          rightmostInkPx: badge.rightmostInkPx,
+          rightMarginPx: badge.rightMarginPx,
+          measured: badge.measured,
+        };
+      }
+
       const summary = {
         ok:
           errors.length === 0 &&
@@ -490,10 +581,12 @@ void app.whenReady().then(async () => {
           onboardingInfo.hasBridge &&
           onboardingInfo.textLen > 0 &&
           wireCheck.ok &&
-          (process.platform !== 'darwin' || Boolean(traySize && traySize.width > 0)),
+          (process.platform !== 'darwin' ||
+            (Boolean(traySize && traySize.width > 0) && Boolean(badgeCheck?.ok))),
         platform: process.platform,
         traySize,
         trayBounds,
+        badgeCheck,
         popoverInfo,
         mainInfo,
         hudInfo,
