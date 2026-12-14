@@ -1,20 +1,16 @@
 import {
   buildCloudQuotaPayload,
-  CLOUD_CODE_TO_PROVIDER,
+  isCloudRecord,
   CLOUD_SYNC_PROVIDERS,
   computeCloudPayloadFingerprint,
   isCloudSyncProvider,
   normalizeCloudBaseUrl,
   parseCloudCredentialInput,
-  PROVIDER_TO_CLOUD_CODE,
 } from '../shared/cloud-sync';
 import { tr } from '../shared/i18n';
 import type {
   CloudAuthSource,
-  CloudProviderCode,
   CloudProviderSyncStatus,
-  CloudQuotaData,
-  CloudQuotaRecord,
   CloudSyncActionResult,
   CloudSyncProviderId,
   CloudSyncRuntimeState,
@@ -41,7 +37,7 @@ const CLOUD_REQUEST_TIMEOUT_MS = 18_000;
 export interface CloudHttpRequest {
   url: string;
   origin: string;
-  method: 'GET' | 'POST' | 'DELETE';
+  method: 'GET' | 'POST';
   headers: Record<string, string>;
   body?: string;
   timeoutMs?: number;
@@ -126,7 +122,7 @@ export class ElectronCloudTransport implements CloudTransport {
         deleteHeaderCI('X-QC-Origin');
         deleteHeaderCI('Referer');
         reqHeaders.Referer = `${targetOrigin}/`;
-        if (details.method === 'POST' || details.method === 'DELETE') {
+        if (details.method === 'POST') {
           deleteHeaderCI('Origin');
           reqHeaders.Origin = targetOrigin;
         }
@@ -189,7 +185,7 @@ export class ElectronCloudTransport implements CloudTransport {
       Referer: `${req.origin}/`,
       Cookie: cookie,
     };
-    if (req.method === 'POST' || req.method === 'DELETE') {
+    if (req.method === 'POST') {
       fallbackHeaders.Origin = req.origin;
     }
     return this.fallbackNetwork.request({
@@ -315,7 +311,6 @@ export class CloudSyncManager {
     for (const id of CLOUD_SYNC_PROVIDERS) {
       providers[id] = {
         provider: id,
-        providerCode: PROVIDER_TO_CLOUD_CODE[id],
         inFlight: false,
       };
     }
@@ -360,7 +355,6 @@ export class CloudSyncManager {
       this.authExpiryNotified = false;
       this.transientFailures = 0;
       this.transientCooldownUntilMs = 0;
-      this.state.lastClearedAt = undefined;
       for (const id of CLOUD_SYNC_PROVIDERS) {
         this.state.providers[id].remoteAt = undefined;
         this.state.providers[id].remoteData = undefined;
@@ -486,9 +480,12 @@ export class CloudSyncManager {
     this.state.lastCheckedAt = new Date(this.now()).toISOString();
 
     if (exec.kind === 'ok') {
-      if (Array.isArray(exec.json.records)) {
-        this.applyRemoteRecords(exec.json.records);
+      if (!Array.isArray(exec.json.records)) {
+        this.state.authStatus = 'error';
+        this.handleNonAuthFailure('clientError', 'Missing records');
+        return { ok: false, error: this.state.lastError };
       }
+      this.applyRemoteRecords(exec.json.records);
       this.markAuthConnected(exec.source);
       this.emit();
       return { ok: true, status: 'connected' };
@@ -519,9 +516,10 @@ export class CloudSyncManager {
     const settings = this.deps.getSettings();
     if (!settings.enabled || !settings.providers[provider]) return;
     if (this.state.pausedForAuth) return;
-    if (this.now() < this.transientCooldownUntilMs) return;
+    if (this.now() < this.transientCooldownUntilMs || !this.deps.vault.getCloudCookie()) return;
 
-    await this.pushProviderSnapshot(provider, snapshot, false);
+    const result = await this.pushProviderSnapshot(provider, snapshot, false);
+    if (result === 'synced') await this.queueReadback();
   }
 
   async syncNow(targetProvider?: CloudSyncProviderId): Promise<CloudSyncActionResult> {
@@ -564,89 +562,65 @@ export class CloudSyncManager {
       : CLOUD_SYNC_PROVIDERS.filter((id) => settings.providers[id]);
 
     let synced = 0;
+    let unchanged = 0;
     let skipped = 0;
-    let failed = 0;
-
+    const errors: string[] = [];
+    const pending = new Map<CloudSyncProviderId, { at: number; previous: number }>();
     for (const id of targets) {
       const snap = snapshots[id];
       if (!snap) {
-        skipped += 1;
+        skipped++;
         continue;
       }
+      const status = this.state.providers[id];
+      const previous = status.remoteAt ?? 0;
       const outcome = await this.pushProviderSnapshot(id, snap, true);
-      if (outcome === 'synced') synced += 1;
-      else if (outcome === 'skipped') skipped += 1;
+      if (outcome === 'synced') pending.set(id, { at: Date.parse(snap.fetchedAt), previous });
+      else if (outcome === 'skipped') skipped++;
       else {
-        failed += 1;
-        if (this.state.pausedForAuth) {
-          break;
-        }
+        errors.push(id + ': ' + status.lastError);
+        if (this.state.pausedForAuth) break;
       }
     }
 
+    if (pending.size) {
+      const check = this.state.pausedForAuth
+        ? { ok: false, error: this.state.lastError }
+        : await this.testConnection();
+      for (const [id, { at, previous }] of pending) {
+        const status = this.state.providers[id];
+        if (!check.ok || status.remoteAt === undefined || status.remoteAt < at) {
+          status.lastError = check.error || tr(lang, 'Snapshot missing or older after upload', '回读时快照缺失或时间较早');
+          errors.push(id + ': ' + status.lastError);
+        } else if (status.remoteAt > at || previous >= at) {
+          unchanged++;
+        } else {
+          synced++;
+        }
+      }
+      this.emit();
+    }
     return {
-      ok: failed === 0 && !this.state.pausedForAuth,
-      synced,
-      skipped,
-      failed,
-      error: failed > 0 ? this.state.lastError : undefined,
+      ok: !errors.length && !this.state.pausedForAuth,
+      synced, unchanged, skipped, failed: errors.length,
+      error: errors.length ? errors.join(' · ') : undefined,
     };
   }
 
-  async clearCloudSnapshots(): Promise<CloudSyncActionResult> {
-    const lang = this.deps.getLanguage();
-    const settings = this.deps.getSettings();
-    const urlInfo = normalizeCloudBaseUrl(settings.baseUrl);
-    if (!urlInfo.ok) {
-      return { ok: false, error: tr(lang, urlInfo.error, '云端服务地址格式无效') };
+  private readback?: Promise<void>;
+
+  private queueReadback(): Promise<void> {
+    if (!this.readback) {
+      this.readback = (async () => {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        this.readback = undefined;
+        if (!this.state.pausedForAuth && this.deps.vault.getCloudCookie() &&
+            this.now() >= this.transientCooldownUntilMs) {
+          await this.testConnection();
+        }
+      })();
     }
-
-    this.state.manualCookieConfigured = Boolean(this.deps.vault.getCloudCookie());
-    if (!this.state.manualCookieConfigured) {
-      return { ok: false, error: tr(lang, 'Not signed in to cloud', '尚未登录云端') };
-    }
-
-    this.state.syncing = true;
-    this.emit();
-
-    const exec = await this.executeAuthenticatedRequest({
-      url: urlInfo.apiUrl,
-      origin: urlInfo.origin,
-      method: 'DELETE',
-      headers: {
-        Accept: 'application/json',
-        'X-QuotaCheck': '1',
-      },
-    });
-
-    this.recomputeSyncingFlag();
-
-    if (exec.kind === 'ok') {
-      const clearedAt =
-        typeof exec.json.at === 'number' && Number.isSafeInteger(exec.json.at)
-          ? exec.json.at
-          : this.now();
-      this.state.lastClearedAt = clearedAt;
-      this.lastPushedFingerprint = {};
-      this.lastPushedWallMs = {};
-      for (const id of CLOUD_SYNC_PROVIDERS) {
-        this.state.providers[id].remoteAt = clearedAt;
-        this.state.providers[id].remoteData = null;
-        this.state.providers[id].lastError = undefined;
-      }
-      this.markAuthConnected(exec.source);
-      this.deps.logger.info('cloud', `Cleared all cloud snapshots at ${clearedAt}`);
-      this.emit();
-      return { ok: true, at: clearedAt };
-    }
-
-    if (exec.kind === 'auth') {
-      this.handleAuthExpired();
-      return { ok: false, error: this.state.lastError };
-    }
-
-    this.handleNonAuthFailure(exec.kind, exec.message);
-    return { ok: false, error: this.state.lastError };
+    return this.readback;
   }
 
   private async pushProviderSnapshot(
@@ -657,7 +631,10 @@ export class CloudSyncManager {
     const providerState = this.state.providers[provider];
     if (providerState.inFlight) {
       // Coalesce concurrent updates into one trailing push of the newest snapshot
-      this.queuedSnapshot[provider] = snapshot;
+      const queued = this.queuedSnapshot[provider];
+      if (!queued || Date.parse(snapshot.fetchedAt) >= Date.parse(queued.fetchedAt)) {
+        this.queuedSnapshot[provider] = snapshot;
+      }
       return 'skipped';
     }
 
@@ -672,19 +649,28 @@ export class CloudSyncManager {
     }
 
     const nowMs = this.now();
-    const payload = buildCloudQuotaPayload(provider, snapshot, nowMs);
-    if (!payload) {
-      return 'skipped';
+    let payload;
+    try {
+      if (snapshot.provider !== provider) throw new Error('provider');
+      payload = buildCloudQuotaPayload([snapshot], nowMs);
+    } catch (err) {
+      const field = err instanceof Error ? err.message : 'snapshot';
+      providerState.lastError = tr(this.deps.getLanguage(), 'Invalid snapshot', '快照无效') + ': ' + field;
+      this.state.lastErrorCode = 'payload';
+      this.state.lastError = provider + ': ' + providerState.lastError;
+      this.emit();
+      return 'failed';
     }
 
-    const fingerprint = computeCloudPayloadFingerprint(payload.data);
+    const at = Date.parse(snapshot.fetchedAt);
+    const fingerprint = computeCloudPayloadFingerprint(payload.snapshots[0]);
     if (!force) {
       const prevFingerprint = this.lastPushedFingerprint[provider];
       const prevWallMs = this.lastPushedWallMs[provider] ?? 0;
       const prevDataAt = providerState.lastPushedDataAt ?? 0;
       const heartbeatMs = settings.heartbeatMinutes * 60_000;
 
-      if (payload.at <= prevDataAt) {
+      if (at <= prevDataAt) {
         return 'skipped';
       }
       if (prevFingerprint === fingerprint && nowMs - prevWallMs < heartbeatMs) {
@@ -699,13 +685,13 @@ export class CloudSyncManager {
     let outcome: 'synced' | 'skipped' | 'failed' = 'failed';
     try {
       const exec = await this.executeAuthenticatedRequest({
-        url: urlInfo.apiUrl,
+        url: urlInfo.uploadUrl,
         origin: urlInfo.origin,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          'X-QuotaCheck': '1',
+          'X-QuotaCheck': 'QuotaCheckMac/1',
         },
         body: JSON.stringify(payload),
       });
@@ -713,19 +699,15 @@ export class CloudSyncManager {
       if (exec.kind === 'ok' && exec.json.ok === true) {
         const finishedMs = this.now();
         providerState.lastPushedAt = new Date(finishedMs).toISOString();
-        providerState.lastPushedDataAt = payload.at;
+        providerState.lastPushedDataAt = at;
         providerState.lastError = undefined;
-        if (providerState.remoteAt === undefined || payload.at > providerState.remoteAt) {
-          providerState.remoteAt = payload.at;
-          providerState.remoteData = payload.data;
-        }
         this.lastPushedFingerprint[provider] = fingerprint;
         this.lastPushedWallMs[provider] = finishedMs;
         this.state.lastSyncedAt = providerState.lastPushedAt;
-        this.markAuthConnected(exec.source);
+        if (!this.state.pausedForAuth) this.markAuthConnected(exec.source);
         this.deps.logger.info(
           'cloud',
-          `Synced ${provider} (provider=${payload.provider}, at=${payload.at})`
+          `Uploaded ${provider} (at=${at})`
         );
         outcome = 'synced';
       } else if (exec.kind === 'auth') {
@@ -746,9 +728,9 @@ export class CloudSyncManager {
         this.deps.logger.warn('cloud', `POST ${provider} returned 200 without ok:true`);
         outcome = 'failed';
       } else if (exec.kind === 'clientError') {
-        providerState.lastError = exec.message;
+        providerState.lastError = this.formatFailureMessage(exec.kind, exec.message);
         this.state.lastErrorCode = 'payload';
-        this.state.lastError = `${provider}: ${exec.message}`;
+        this.state.lastError = `${provider}: ${providerState.lastError}`;
         this.deps.logger.warn('cloud', `POST ${provider} rejected: ${exec.message}`);
         outcome = 'failed';
       } else {
@@ -763,9 +745,9 @@ export class CloudSyncManager {
     }
 
     const trailing = this.queuedSnapshot[provider];
+    delete this.queuedSnapshot[provider];
     if (trailing && !this.state.pausedForAuth) {
-      delete this.queuedSnapshot[provider];
-      void this.pushProviderSnapshot(provider, trailing, false);
+      void this.onProviderSnapshotUpdated(provider, trailing);
     }
 
     return outcome;
@@ -807,22 +789,13 @@ export class CloudSyncManager {
 
   private applyRemoteRecords(rawRecords: unknown[]): void {
     const seen = new Set<CloudSyncProviderId>();
-    for (const item of rawRecords) {
-      if (!item || typeof item !== 'object') continue;
-      const rec = item as Partial<CloudQuotaRecord>;
-      const code = rec.provider;
-      if (code !== 0 && code !== 1 && code !== 2 && code !== 3) continue;
-      const providerId = CLOUD_CODE_TO_PROVIDER[code as CloudProviderCode];
-      if (!providerId) continue;
-      seen.add(providerId);
-      if (typeof rec.at === 'number' && Number.isFinite(rec.at)) {
-        this.state.providers[providerId].remoteAt = rec.at;
-      }
-      if (rec.data === null) {
-        this.state.providers[providerId].remoteData = null;
-      } else if (rec.data && typeof rec.data === 'object') {
-        this.state.providers[providerId].remoteData = rec.data as CloudQuotaData;
-      }
+    for (const rec of rawRecords) {
+      if (!isCloudRecord(rec)) continue;
+      const status = this.state.providers[rec.provider];
+      if (seen.has(rec.provider) && (status.remoteAt ?? 0) >= rec.at) continue;
+      seen.add(rec.provider);
+      status.remoteAt = rec.at;
+      status.remoteData = rec.data;
     }
 
     for (const id of CLOUD_SYNC_PROVIDERS) {
@@ -839,8 +812,10 @@ export class CloudSyncManager {
     this.state.pausedForAuth = false;
     this.state.lastError = undefined;
     this.state.lastErrorCode = undefined;
-    this.transientFailures = 0;
-    this.transientCooldownUntilMs = 0;
+    if (this.now() >= this.transientCooldownUntilMs) {
+      this.transientFailures = 0;
+      this.transientCooldownUntilMs = 0;
+    }
     this.authExpiryNotified = false;
   }
 
@@ -900,11 +875,20 @@ export class CloudSyncManager {
     rawMessage: string
   ): string {
     const lang = this.deps.getLanguage();
+    if (kind === 'clientError') {
+      const hints: Record<string, string> = {
+        'HTTP 400': tr(lang, 'Check snapshot fields and timestamps', '请检查快照字段和时间'),
+        'HTTP 405': tr(lang, 'Check POST /api/quota/mac', '请检查上传路径 POST /api/quota/mac'),
+        'HTTP 413': tr(lang, 'Reduce snapshot size to 128 KiB', '请将快照缩小至 128 KiB 以内'),
+        'HTTP 415': tr(lang, 'Use Content-Type application/json', '请使用 application/json 类型'),
+      };
+      if (hints[rawMessage]) return rawMessage + ' — ' + hints[rawMessage];
+    }
     if (kind === 'forbidden') {
       return tr(
         lang,
-        'Cloud request rejected (HTTP 403) — check site access permission or URL',
-        '云端拒绝请求（HTTP 403），请确认账号访问权限与云端地址'
+        'Cloud request rejected (HTTP 403) — check Origin, X-QuotaCheck and site access',
+        '云端拒绝请求（HTTP 403），请检查 Origin、X-QuotaCheck 和访问权限'
       );
     }
     if (kind === 'network') {

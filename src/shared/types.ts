@@ -7,59 +7,41 @@ export type ProviderId =
   | 'opencodeGo'
   | 'copilot';
 
-export type CloudSyncProviderId = 'codex' | 'antigravity' | 'commandCode' | 'copilot';
-export type CloudProviderCode = 0 | 1 | 2 | 3;
+export type CloudSyncProviderId = ProviderId;
 
-export interface CloudCodexData {
-  short?: number;
-  shortTime?: number;
-  week?: number;
-  weekTime?: number;
-  passes?: number;
+export interface CloudQuotaData {
+  unlimited: boolean;
+  rows: Array<{
+    label: string;
+    kind: QuotaLimitKind;
+    remaining: number | null;
+    reset: number | null;
+    active: boolean;
+    count?: number;
+    total?: number;
+    used?: number;
+  }>;
 }
-
-export interface CloudAntigravityData {
-  short?: number;
-  shortTime?: number;
-  week?: number;
-  weekTime?: number;
-  other_short?: number;
-  other_shortTime?: number;
-  other_week?: number;
-  other_weekTime?: number;
-}
-
-export interface CloudCommandCodeData {
-  short?: number;
-  shortTime?: number;
-  week?: number;
-  weekTime?: number;
-  month?: number;
-  monthTime?: number;
-}
-
-export interface CloudCopilotData {
-  month?: number;
-  used?: number;
-  total?: number;
-}
-
-export type CloudQuotaData =
-  | CloudCodexData
-  | CloudAntigravityData
-  | CloudCommandCodeData
-  | CloudCopilotData;
 
 export interface CloudQuotaRecord {
-  provider: CloudProviderCode;
+  provider: CloudSyncProviderId;
   at: number;
-  data: CloudQuotaData | null;
+  data: CloudQuotaData;
+}
+
+export interface CloudLimit extends Pick<QuotaLimit, 'kind' | 'displayName' | 'isActive'> {
+  window: Pick<QuotaWindow, 'remainingPercent' | 'resetsAt' | 'count' | 'total' | 'usedCount'>;
+}
+
+export interface CloudSnapshot extends Pick<QuotaSnapshot, 'provider' | 'fetchedAt' | 'isUnlimited'> {
+  primaryLimit?: CloudLimit;
+  secondaryLimit?: CloudLimit;
+  auxiliaryLimits: CloudLimit[];
+  modelLimits: CloudLimit[];
 }
 
 export interface CloudQuotaPostPayload {
-  provider: CloudProviderCode;
-  at: number;
-  data: CloudQuotaData;
+  snapshots: CloudSnapshot[];
 }
 
 export type CloudHeartbeatMinutes = 5 | 10 | 15 | 30;
@@ -90,13 +72,12 @@ export type CloudErrorCode =
 
 export interface CloudProviderSyncStatus {
   provider: CloudSyncProviderId;
-  providerCode: CloudProviderCode;
   inFlight: boolean;
   lastPushedAt?: string;
   lastPushedDataAt?: number;
   lastError?: string;
   remoteAt?: number;
-  remoteData?: CloudQuotaData | null;
+  remoteData?: CloudQuotaData;
 }
 
 export interface CloudSyncRuntimeState {
@@ -109,16 +90,15 @@ export interface CloudSyncRuntimeState {
   lastSyncedAt?: string;
   lastError?: string;
   lastErrorCode?: CloudErrorCode;
-  lastClearedAt?: number;
   providers: Record<CloudSyncProviderId, CloudProviderSyncStatus>;
 }
 
 export interface CloudSyncActionResult {
+  unchanged?: number;
   ok: boolean;
   synced?: number;
   skipped?: number;
   failed?: number;
-  at?: number;
   status?: CloudAuthStatus;
   error?: string;
 }
@@ -409,7 +389,6 @@ export interface QuotaCheckBridge {
   clearCloudCookie: () => Promise<void>;
   testCloudConnection: () => Promise<CloudSyncActionResult>;
   syncCloudNow: (provider?: CloudSyncProviderId) => Promise<CloudSyncActionResult>;
-  clearCloudSnapshots: () => Promise<CloudSyncActionResult>;
   readClipboardText: () => Promise<string>;
   openMainWindow: (tab: MainTab, section?: SettingsSection) => Promise<void>;
   hidePopover: () => Promise<void>;

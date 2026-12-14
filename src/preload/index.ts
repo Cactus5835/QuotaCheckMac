@@ -46,7 +46,6 @@ const api: QuotaCheckBridge & { resizePopover: (height: number) => void } = {
   clearCloudCookie: () => ipcRenderer.invoke('cloud:clear-cookie'),
   testCloudConnection: () => ipcRenderer.invoke('cloud:test-connection'),
   syncCloudNow: (provider?: CloudSyncProviderId) => ipcRenderer.invoke('cloud:sync-now', provider),
-  clearCloudSnapshots: () => ipcRenderer.invoke('cloud:clear-snapshots'),
   readClipboardText: () => ipcRenderer.invoke('clipboard:read-text'),
   openMainWindow: (tab: MainTab, section?: SettingsSection) =>
     ipcRenderer.invoke('window:open-main', tab, section),

@@ -1,14 +1,10 @@
 import type {
-  CloudAntigravityData,
-  CloudCodexData,
-  CloudCommandCodeData,
-  CloudCopilotData,
-  CloudProviderCode,
-  CloudQuotaData,
+  CloudLimit,
+  CloudSnapshot,
+  CloudQuotaRecord,
   CloudQuotaPostPayload,
   CloudSyncProviderId,
   CloudSyncSettings,
-  ProviderId,
   QuotaLimit,
   QuotaSnapshot,
 } from './types';
@@ -21,34 +17,15 @@ export const CLOUD_SYNC_PROVIDERS: CloudSyncProviderId[] = [
   'antigravity',
   'commandCode',
   'copilot',
+  'claude',
+  'cursor',
+  'opencodeGo',
 ];
 
-export const PROVIDER_TO_CLOUD_CODE: Record<CloudSyncProviderId, CloudProviderCode> = {
-  codex: 0,
-  antigravity: 1,
-  commandCode: 2,
-  copilot: 3,
-};
+export const MAX_CLOUD_PAYLOAD_BYTES = 128 * 1024;
 
-export const CLOUD_CODE_TO_PROVIDER: Record<CloudProviderCode, CloudSyncProviderId> = {
-  0: 'codex',
-  1: 'antigravity',
-  2: 'commandCode',
-  3: 'copilot',
-};
-
-const MIN_VALID_UNIX_MS = 1_000_000_000_000;
-const MAX_VALID_UNIX_MS = 10_000_000_000_000;
-const MAX_NON_NEG_VALUE = 10_000_000_000;
-export const MAX_CLOUD_PAYLOAD_BYTES = 4096;
-
-export function isCloudSyncProvider(provider: ProviderId): provider is CloudSyncProviderId {
-  return (
-    provider === 'codex' ||
-    provider === 'antigravity' ||
-    provider === 'commandCode' ||
-    provider === 'copilot'
-  );
+export function isCloudSyncProvider(provider: unknown): provider is CloudSyncProviderId {
+  return CLOUD_SYNC_PROVIDERS.some(id => id === provider);
 }
 
 export function createDefaultCloudSyncSettings(): CloudSyncSettings {
@@ -61,12 +38,15 @@ export function createDefaultCloudSyncSettings(): CloudSyncSettings {
       antigravity: true,
       commandCode: true,
       copilot: true,
+      claude: false,
+      cursor: false,
+      opencodeGo: false,
     },
   };
 }
 
 export type NormalizedCloudUrlResult =
-  | { ok: true; baseUrl: string; origin: string; apiUrl: string; loginUrl: string }
+  | { ok: true; baseUrl: string; origin: string; apiUrl: string; uploadUrl: string; loginUrl: string }
   | { ok: false; error: string };
 
 export function normalizeCloudBaseUrl(raw: string): NormalizedCloudUrlResult {
@@ -100,307 +80,92 @@ export function normalizeCloudBaseUrl(raw: string): NormalizedCloudUrlResult {
     baseUrl: origin,
     origin,
     apiUrl: `${origin}/api/quota`,
+    uploadUrl: `${origin}/api/quota/mac`,
     loginUrl: parsed.hostname.endsWith('.chatgpt.site')
       ? `${origin}/signin-with-chatgpt?return_to=%2F`
       : origin,
   };
 }
 
-function clampPercent(value: unknown): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
-  const clamped = Math.max(0, Math.min(100, value));
-  return Math.round(clamped * 100) / 100;
+const kinds = ['fiveHour', 'weekly', 'modelWeekly', 'monthly', 'unknown'];
+
+function validMs(ms: number): boolean {
+  return Number.isSafeInteger(ms) && ms >= 1e12 && ms < 1e13;
 }
 
-function clampNonNeg(value: unknown): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
-  const clamped = Math.min(MAX_NON_NEG_VALUE, value);
-  return Math.round(clamped * 1000) / 1000;
+function validNumber(value: number, max = 1e12): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= max;
 }
 
-function parseValidTimeMs(value: string | number | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  let ms: number;
-  if (typeof value === 'number') {
-    ms = value > 1e12 ? value : value * 1000;
-  } else {
-    ms = Date.parse(value);
-  }
-  if (!Number.isFinite(ms)) return undefined;
-  const rounded = Math.round(ms);
-  if (!Number.isSafeInteger(rounded)) return undefined;
-  if (rounded < MIN_VALID_UNIX_MS || rounded > MAX_VALID_UNIX_MS) return undefined;
-  return rounded;
+function checkDate(value: string, field: string): number {
+  const ms = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!validMs(ms)) throw new Error(field);
+  return ms;
 }
 
-export function normalizeCloudAtMs(fetchedAtIso: string | undefined, nowMs = Date.now()): number {
-  const safeNow = Math.max(MIN_VALID_UNIX_MS, Math.floor(nowMs));
-  const parsed = fetchedAtIso ? Date.parse(fetchedAtIso) : NaN;
-  if (Number.isFinite(parsed)) {
-    const candidate = Math.floor(parsed);
-    if (
-      Number.isSafeInteger(candidate) &&
-      candidate >= MIN_VALID_UNIX_MS &&
-      candidate <= safeNow
-    ) {
-      return candidate;
-    }
+function cloudLimit(limit: QuotaLimit): CloudLimit {
+  if (!limit?.window || !kinds.includes(limit.kind)) throw new Error('kind / window');
+  const { kind, displayName, isActive } = limit;
+  if (typeof displayName !== 'string' || displayName.length > 128) throw new Error('displayName (≤128)');
+  if (isActive !== undefined && typeof isActive !== 'boolean') throw new Error('isActive');
+  const { remainingPercent, resetsAt, count, total, usedCount } = limit.window;
+  if (!validNumber(remainingPercent, 100)) throw new Error('remainingPercent (0–100)');
+  if (resetsAt != null) checkDate(resetsAt, 'resetsAt');
+  for (const [key, value] of Object.entries({ count, total, usedCount })) {
+    if (value != null && !validNumber(value)) throw new Error(key + ' (0–10¹²)');
   }
-  return safeNow;
-}
-
-function collectAllLimits(snapshot: QuotaSnapshot): QuotaLimit[] {
-  const list: QuotaLimit[] = [];
-  if (snapshot.primaryLimit) list.push(snapshot.primaryLimit);
-  if (snapshot.secondaryLimit) list.push(snapshot.secondaryLimit);
-  for (const l of snapshot.auxiliaryLimits ?? []) list.push(l);
-  for (const l of snapshot.modelLimits ?? []) list.push(l);
-  return list;
-}
-
-function buildCodexData(snapshot: QuotaSnapshot): CloudCodexData | null {
-  const limits = collectAllLimits(snapshot);
-  const data: CloudCodexData = {};
-
-  const fiveHour = limits.find((l) => l.kind === 'fiveHour' || l.id === 'five-hour');
-  const weekly = limits.find((l) => l.kind === 'weekly' || l.id === 'weekly');
-
-  if (fiveHour) {
-    const pct = clampPercent(fiveHour.window.remainingPercent);
-    if (pct !== undefined) {
-      data.short = pct;
-      const t = parseValidTimeMs(fiveHour.window.resetsAt);
-      if (t !== undefined) data.shortTime = t;
-    }
-  }
-
-  if (weekly) {
-    const pct = clampPercent(weekly.window.remainingPercent);
-    if (pct !== undefined) {
-      data.week = pct;
-      const t = parseValidTimeMs(weekly.window.resetsAt);
-      if (t !== undefined) data.weekTime = t;
-    }
-  }
-
-  // Fallback if Codex returned a single non-standard window duration
-  if (data.short === undefined && data.week === undefined && snapshot.primaryLimit) {
-    const win = snapshot.primaryLimit.window;
-    const pct = clampPercent(win.remainingPercent);
-    if (pct !== undefined) {
-      const t = parseValidTimeMs(win.resetsAt);
-      if (win.windowSeconds !== undefined && win.windowSeconds > 86_400) {
-        data.week = pct;
-        if (t !== undefined) data.weekTime = t;
-      } else {
-        data.short = pct;
-        if (t !== undefined) data.shortTime = t;
-      }
-    }
-  }
-
-  return data.short !== undefined || data.week !== undefined ? data : null;
-}
-
-function buildAntigravityData(snapshot: QuotaSnapshot): CloudAntigravityData | null {
-  const limits = collectAllLimits(snapshot);
-  const data: CloudAntigravityData = {};
-
-  const geminiShort = limits.find((l) => l.id === 'gemini-5h');
-  const geminiWeek = limits.find((l) => l.id === 'gemini-weekly');
-  const otherShort = limits.find(
-    (l) => l.id === 'claude-5h' || l.id === '3p-5h' || (l.kind === 'fiveHour' && l.id !== 'gemini-5h')
-  );
-  const otherWeek = limits.find(
-    (l) =>
-      l.id === 'claude-weekly' ||
-      l.id === '3p-weekly' ||
-      (l.kind === 'weekly' && l.id !== 'gemini-weekly')
-  );
-
-  if (geminiShort) {
-    const pct = clampPercent(geminiShort.window.remainingPercent);
-    if (pct !== undefined) {
-      data.short = pct;
-      const t = parseValidTimeMs(geminiShort.window.resetsAt);
-      if (t !== undefined) data.shortTime = t;
-    }
-  }
-
-  if (geminiWeek) {
-    const pct = clampPercent(geminiWeek.window.remainingPercent);
-    if (pct !== undefined) {
-      data.week = pct;
-      const t = parseValidTimeMs(geminiWeek.window.resetsAt);
-      if (t !== undefined) data.weekTime = t;
-    }
-  }
-
-  if (otherShort) {
-    const pct = clampPercent(otherShort.window.remainingPercent);
-    if (pct !== undefined) {
-      data.other_short = pct;
-      const t = parseValidTimeMs(otherShort.window.resetsAt);
-      if (t !== undefined) data.other_shortTime = t;
-    }
-  }
-
-  if (otherWeek) {
-    const pct = clampPercent(otherWeek.window.remainingPercent);
-    if (pct !== undefined) {
-      data.other_week = pct;
-      const t = parseValidTimeMs(otherWeek.window.resetsAt);
-      if (t !== undefined) data.other_weekTime = t;
-    }
-  }
-
-  return data.short !== undefined ||
-    data.week !== undefined ||
-    data.other_short !== undefined ||
-    data.other_week !== undefined
-    ? data
-    : null;
-}
-
-function buildCommandCodeData(snapshot: QuotaSnapshot): CloudCommandCodeData | null {
-  const limits = collectAllLimits(snapshot);
-  const data: CloudCommandCodeData = {};
-
-  const fiveHour = limits.find(
-    (l) => l.kind === 'fiveHour' || l.id === 'command-code-five-hour'
-  );
-  const weekly = limits.find((l) => l.kind === 'weekly' || l.id === 'command-code-weekly');
-  const monthly = limits.find((l) => l.kind === 'monthly' || l.id === 'command-code-monthly');
-
-  if (fiveHour) {
-    const pct = clampPercent(fiveHour.window.remainingPercent);
-    if (pct !== undefined) {
-      data.short = pct;
-      const t = parseValidTimeMs(fiveHour.window.resetsAt);
-      if (t !== undefined) data.shortTime = t;
-    }
-  }
-
-  if (weekly) {
-    const pct = clampPercent(weekly.window.remainingPercent);
-    if (pct !== undefined) {
-      data.week = pct;
-      const t = parseValidTimeMs(weekly.window.resetsAt);
-      if (t !== undefined) data.weekTime = t;
-    }
-  }
-
-  if (monthly) {
-    const pct = clampPercent(monthly.window.remainingPercent);
-    if (pct !== undefined) {
-      data.month = pct;
-      const t = parseValidTimeMs(monthly.window.resetsAt);
-      if (t !== undefined) data.monthTime = t;
-    }
-  }
-
-  return data.short !== undefined || data.week !== undefined || data.month !== undefined
-    ? data
-    : null;
-}
-
-function buildCopilotData(snapshot: QuotaSnapshot): CloudCopilotData | null {
-  const limits = collectAllLimits(snapshot);
-  if (limits.length === 0) {
-    // Unlimited account with no countable metrics cannot produce a valid cloud record
-    return null;
-  }
-
-  const target =
-    limits.find((l) => l.id === 'copilot-premium') ??
-    limits.find((l) => l.id === 'copilot-ai-credits') ??
-    limits[0];
-
-  if (!target) return null;
-
-  const data: CloudCopilotData = {};
-
-  // Fallback billing credits endpoint only knows `usedCount`; its remainingPercent is a placeholder.
-  if (target.id === 'copilot-ai-credits') {
-    const used = clampNonNeg(target.window.usedCount);
-    if (used !== undefined) {
-      data.used = used;
-      return data;
-    }
-    return null;
-  }
-
-  const month = clampPercent(target.window.remainingPercent);
-  if (month !== undefined) {
-    data.month = month;
-  }
-
-  const total =
-    target.window.total !== undefined && target.window.total > 0
-      ? clampNonNeg(target.window.total)
-      : undefined;
-
-  let used: number | undefined;
-  if (target.window.usedCount !== undefined) {
-    used = clampNonNeg(target.window.usedCount);
-  } else if (total !== undefined && total > 0 && target.window.count !== undefined) {
-    used = clampNonNeg(Math.max(0, total - target.window.count));
-  }
-
-  if (used !== undefined) {
-    data.used = used;
-  }
-  if (total !== undefined && total > 0 && (data.used !== undefined || data.month !== undefined)) {
-    data.total = total;
-  }
-
-  // Cloud API requires at least `month` or `used` for Copilot; `total` alone is invalid.
-  return data.month !== undefined || data.used !== undefined ? data : null;
+  return { kind, displayName, isActive, window: { remainingPercent, resetsAt, count, total, usedCount } };
 }
 
 export function buildCloudQuotaPayload(
-  provider: CloudSyncProviderId,
-  snapshot: QuotaSnapshot,
+  inputs: QuotaSnapshot[],
   nowMs = Date.now()
-): CloudQuotaPostPayload | null {
-  let data: CloudQuotaData | null = null;
-  switch (provider) {
-    case 'codex':
-      data = buildCodexData(snapshot);
-      break;
-    case 'antigravity':
-      data = buildAntigravityData(snapshot);
-      break;
-    case 'commandCode':
-      data = buildCommandCodeData(snapshot);
-      break;
-    case 'copilot':
-      data = buildCopilotData(snapshot);
-      break;
+): CloudQuotaPostPayload {
+  if (!inputs.length || inputs.length > 7) throw new Error('snapshots (1–7)');
+  const seen = new Set<CloudSyncProviderId>();
+  const snapshots = inputs.map(input => {
+    const { provider, fetchedAt, primaryLimit, secondaryLimit, auxiliaryLimits, modelLimits, isUnlimited } = input;
+    if (!isCloudSyncProvider(provider) || seen.has(provider)) throw new Error('provider');
+    seen.add(provider);
+    if (checkDate(fetchedAt, 'fetchedAt') > nowMs + 60_000) throw new Error('fetchedAt (> +60s)');
+    if (isUnlimited !== undefined && typeof isUnlimited !== 'boolean') throw new Error('isUnlimited');
+    if (!Array.isArray(auxiliaryLimits) || !Array.isArray(modelLimits)) {
+      throw new Error('auxiliaryLimits / modelLimits');
+    }
+    const size = Number(primaryLimit != null) + Number(secondaryLimit != null)
+      + auxiliaryLimits.length + modelLimits.length;
+    if (size > 64 || (!size && !isUnlimited)) throw new Error('limits (1–64)');
+    return {
+      provider, fetchedAt, isUnlimited,
+      primaryLimit: primaryLimit == null ? undefined : cloudLimit(primaryLimit),
+      secondaryLimit: secondaryLimit == null ? undefined : cloudLimit(secondaryLimit),
+      auxiliaryLimits: Array.from(auxiliaryLimits, cloudLimit),
+      modelLimits: Array.from(modelLimits, cloudLimit),
+    };
+  });
+  const payload = { snapshots };
+  if (new TextEncoder().encode(JSON.stringify(payload)).length > MAX_CLOUD_PAYLOAD_BYTES) {
+    throw new Error('payload (>128 KiB)');
   }
-
-  if (!data) return null;
-
-  const payload: CloudQuotaPostPayload = {
-    provider: PROVIDER_TO_CLOUD_CODE[provider],
-    at: normalizeCloudAtMs(snapshot.fetchedAt, nowMs),
-    data,
-  };
-
-  // Guard against API 413 limit (4096 bytes)
-  const byteLen = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
-  if (byteLen > MAX_CLOUD_PAYLOAD_BYTES) {
-    return null;
-  }
-
   return payload;
 }
 
-export function computeCloudPayloadFingerprint(data: CloudQuotaData): string {
-  const entries = Object.entries(data)
-    .filter(([, v]) => v !== undefined && v !== null)
-    .sort(([a], [b]) => a.localeCompare(b));
-  return JSON.stringify(entries);
+export function computeCloudPayloadFingerprint({ fetchedAt, ...data }: CloudSnapshot): string {
+  return JSON.stringify(data);
+}
+
+export function isCloudRecord(value: unknown): value is CloudQuotaRecord {
+  const rec = value as CloudQuotaRecord;
+  if (!isCloudSyncProvider(rec?.provider) || !validMs(rec.at)) return false;
+  const data = rec.data;
+  if (typeof data?.unlimited !== 'boolean' || !Array.isArray(data.rows)) return false;
+  return (data.unlimited || data.rows.length > 0) && data.rows.length <= 64 &&
+    data.rows.every(row =>
+      typeof row?.label === 'string' && kinds.includes(row.kind) &&
+      typeof row.active === 'boolean' && (row.reset === null || validMs(row.reset)) &&
+      (row.remaining === null || validNumber(row.remaining, 100)) &&
+      [row.count, row.total, row.used].every(n => n == null || validNumber(n))
+    );
 }
 
 export type CloudCredentialInputFormat = 'curl' | 'fetch' | 'headers' | 'cookie';

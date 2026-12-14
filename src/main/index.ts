@@ -25,6 +25,8 @@ import type {
   SettingsSection,
 } from '../shared/types';
 import { AppStateController } from './app-state';
+import { CloudSyncManager, ElectronCloudTransport } from './cloud-sync';
+import { OAuthVaultStore } from './storage/oauth-vault';
 import { TrayManager } from './tray';
 import { resolveDistHtmlPath, WindowManager } from './windows';
 
@@ -169,7 +171,6 @@ function registerIpcHandlers(): void {
   ipcMain.handle('cloud:sync-now', (_e, provider?: CloudSyncProviderId) =>
     appState?.syncCloudNow(provider)
   );
-  ipcMain.handle('cloud:clear-snapshots', () => appState?.clearCloudSnapshots());
   ipcMain.handle('clipboard:read-text', () => clipboard.readText());
   ipcMain.handle('window:open-main', (_e, tab: MainTab, section?: SettingsSection) => {
     appState?.setNavigation(tab, section);
@@ -375,7 +376,7 @@ void app.whenReady().then(async () => {
       const onboardingInfo = await checkWindow('onboarding', onboardingWin);
       windowManager.closeOnboarding();
 
-      // Verify real Electron Chromium wire headers for Cloud Sync (GET/POST/DELETE + Cookie + Origin + X-QuotaCheck)
+      // Verify real Electron Chromium wire headers for Cloud Sync (GET/POST + Cookie + Origin + X-QuotaCheck)
       const wireCheck = await new Promise<{
         ok: boolean;
         methods: string[];
@@ -385,6 +386,7 @@ void app.whenReady().then(async () => {
         noLeakedInternalHeaders: boolean;
       }>((resolve) => {
         const seen: Array<{ method: string; headers: http.IncomingHttpHeaders; body: string }> = [];
+        let records: unknown[] = [];
         const server = http.createServer((req, res) => {
           let body = '';
           req.on('data', (chunk) => {
@@ -394,17 +396,40 @@ void app.whenReady().then(async () => {
             seen.push({ method: req.method || '', headers: req.headers, body });
             if (req.url === '/api/quota' && req.method === 'GET') {
               res.writeHead(200, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ records: [] }));
+              res.end(JSON.stringify({ records, archive: [] }));
               return;
             }
             if (req.url === '/api/quota' && req.method === 'POST') {
-              res.writeHead(200, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ ok: true }));
+              res.writeHead(405);
+              res.end('{"error":"read-only"}');
               return;
             }
-            if (req.url === '/api/quota' && req.method === 'DELETE') {
-              res.writeHead(200, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ at: Date.now() }));
+            if (req.url === '/api/quota/mac' && req.method === 'POST') {
+              res.setHeader('Content-Type', 'application/json');
+              if (req.headers['x-quotacheck'] !== 'QuotaCheckMac/1') {
+                res.writeHead(403).end('{}');
+                return;
+              }
+              try {
+                const { snapshots } = JSON.parse(body);
+                const [snap] = snapshots;
+                const limit = snap.primaryLimit;
+                if (snapshots.length !== 1 || snap.provider !== 'codex' ||
+                    !Array.isArray(snap.modelLimits) || !Array.isArray(snap.auxiliaryLimits) ||
+                    limit.window.remainingPercent !== 75 || 'usedPercent' in limit.window) {
+                  throw new Error('invalid snapshot');
+                }
+                records = [{
+                  provider: snap.provider, at: Date.parse(snap.fetchedAt),
+                  data: { source: 'QuotaCheckMac', unlimited: false, rows: [{
+                    label: limit.displayName, kind: limit.kind, active: true,
+                    remaining: limit.window.remainingPercent, reset: null,
+                  }] },
+                }];
+                res.end('{"ok":true,"source":"QuotaCheckMac"}');
+              } catch {
+                res.writeHead(400).end('{"error":"invalid-snapshot"}');
+              }
               return;
             }
             res.writeHead(404);
@@ -417,17 +442,22 @@ void app.whenReady().then(async () => {
             const addr = server.address();
             const port = typeof addr === 'object' && addr ? addr.port : 0;
             const origin = `http://127.0.0.1:${port}`;
-            appState!.updateSettings({
-              cloudSync: {
-                ...appState!.settingsStore.get().cloudSync,
-                enabled: true,
-                baseUrl: origin,
-              },
+            // Keep automatic provider refreshes out of the synthetic wire test.
+            const settings = appState!.settingsStore.get();
+            const cloud = new CloudSyncManager({
+              getSettings: () => ({ ...settings.cloudSync, enabled: true, baseUrl: origin }),
+              getLanguage: () => 'en',
+              getSnapshots: () => ({}),
+              vault: new OAuthVaultStore(path.join(app.getPath('userData'), 'wire-test')),
+              transport: new ElectronCloudTransport(appState!.network, settings.proxy),
+              logger: appState!.logger,
+              sendExpiryNotification: () => {},
+              onStateChange: () => {},
             });
-            await appState!.saveCloudCookie(
+            await cloud.saveManualCookie(
               `curl '${origin}/api/quota' \\\n  -H 'accept: application/json' \\\n  -b 'session_test=abc123; _puid=42'`
             );
-            await appState!.cloudSync.onProviderSnapshotUpdated('codex', {
+            await cloud.onProviderSnapshotUpdated('codex', {
               provider: 'codex',
               primaryLimit: {
                 id: 'five-hour',
@@ -439,25 +469,23 @@ void app.whenReady().then(async () => {
               modelLimits: [],
               fetchedAt: new Date().toISOString(),
             });
-            await appState!.clearCloudSnapshots();
+            const remote = cloud.getState().providers.codex.remoteData;
 
             const postReq = seen.find((s) => s.method === 'POST');
-            const delReq = seen.find((s) => s.method === 'DELETE');
-            const originMatched =
-              postReq?.headers.origin === origin && delReq?.headers.origin === origin;
+            const originMatched = postReq?.headers.origin === origin;
             const cookieMatched = seen.every(
               (s) => s.headers.cookie === 'session_test=abc123; _puid=42'
             );
             const quotaHeaderMatched =
-              postReq?.headers['x-quotacheck'] === '1' &&
-              delReq?.headers['x-quotacheck'] === '1' &&
+              postReq?.headers['x-quotacheck'] === 'QuotaCheckMac/1' &&
               String(postReq?.headers['content-type'] || '').includes('application/json');
             const noLeakedInternalHeaders = seen.every(
               (s) => !('x-qc-origin' in s.headers) && !('x-qc-cookie' in s.headers)
             );
             resolve({
               ok:
-                seen.length >= 3 &&
+                seen.map(s => s.method).join(',') === 'GET,POST,GET' &&
+                remote?.rows[0]?.remaining === 75 &&
                 originMatched &&
                 cookieMatched &&
                 quotaHeaderMatched &&

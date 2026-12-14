@@ -684,9 +684,6 @@ export class AppStateController {
     return this.cloudSync.syncNow(provider);
   }
 
-  async clearCloudSnapshots(): Promise<CloudSyncActionResult> {
-    return this.cloudSync.clearCloudSnapshots();
-  }
 
   async launchAgyLogin(): Promise<{ ok: boolean; message: string }> {
     const agyPath = findExecutable('agy');

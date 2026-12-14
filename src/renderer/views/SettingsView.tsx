@@ -18,7 +18,6 @@ import {
   RotateCcw,
   Sliders,
   Terminal,
-  Trash2,
   Upload,
 } from 'lucide-react';
 import {
@@ -32,10 +31,6 @@ import { PROVIDER_DESCRIPTORS } from '@shared/providers';
 import type {
   AppStatePayload,
   AuthMode,
-  CloudAntigravityData,
-  CloudCodexData,
-  CloudCommandCodeData,
-  CloudCopilotData,
   CloudHeartbeatMinutes,
   CloudQuotaData,
   CloudSyncProviderId,
@@ -53,43 +48,25 @@ import type {
 import { ProviderTile } from '../components/Icons';
 
 function formatCloudRemoteSummary(
-  provider: CloudSyncProviderId,
-  data: CloudQuotaData | null | undefined,
+  data: CloudQuotaData | undefined,
   lang: ResolvedLanguage
 ): string {
-  if (data === null) {
-    return tr(lang, 'Cleared on cloud', '云端已清除');
-  }
   if (!data) {
     return tr(lang, 'No cloud record', '云端暂无记录');
   }
-  const parts: string[] = [];
-  if (provider === 'codex') {
-    const d = data as CloudCodexData;
-    if (d.short !== undefined) parts.push(`5H ${Math.round(d.short)}%`);
-    if (d.week !== undefined) parts.push(`${tr(lang, 'WK', '周')} ${Math.round(d.week)}%`);
-    if (d.passes !== undefined) parts.push(`passes ${d.passes}`);
-  } else if (provider === 'antigravity') {
-    const d = data as CloudAntigravityData;
-    if (d.short !== undefined) parts.push(`Gemini 5H ${Math.round(d.short)}%`);
-    if (d.week !== undefined) parts.push(`Gemini ${tr(lang, 'WK', '周')} ${Math.round(d.week)}%`);
-    if (d.other_short !== undefined) parts.push(`3P 5H ${Math.round(d.other_short)}%`);
-    if (d.other_week !== undefined) parts.push(`3P ${tr(lang, 'WK', '周')} ${Math.round(d.other_week)}%`);
-  } else if (provider === 'commandCode') {
-    const d = data as CloudCommandCodeData;
-    if (d.short !== undefined) parts.push(`5H ${Math.round(d.short)}%`);
-    if (d.week !== undefined) parts.push(`${tr(lang, 'WK', '周')} ${Math.round(d.week)}%`);
-    if (d.month !== undefined) parts.push(`${tr(lang, 'MO', '月')} ${Math.round(d.month)}%`);
-  } else if (provider === 'copilot') {
-    const d = data as CloudCopilotData;
-    if (d.month !== undefined) parts.push(`${Math.round(d.month)}%`);
-    if (d.used !== undefined && d.total !== undefined) {
-      parts.push(`${d.used}/${d.total}`);
-    } else if (d.used !== undefined) {
-      parts.push(tr(lang, `used ${d.used}`, `已用 ${d.used}`));
-    }
-  }
-  return parts.length > 0 ? parts.join(' · ') : tr(lang, 'Synced', '已同步');
+  const parts = data.rows.map(row => {
+    const remaining = row.remaining === null
+      ? tr(lang, 'remaining unknown', '剩余未知')
+      : Number(row.remaining.toFixed(2)) + '%';
+    const details = [row.label || row.kind, remaining];
+    if (row.count != null) details.push(tr(lang, `${row.count} left`, `剩余 ${row.count}`));
+    if (row.used != null) details.push(tr(lang, `used ${row.used}`, `已用 ${row.used}`));
+    if (row.total != null) details.push(tr(lang, `of ${row.total}`, `共 ${row.total}`));
+    if (!row.active) details.push(tr(lang, '(inactive)', '（未激活）'));
+    return details.join(' ');
+  });
+  if (data.unlimited) parts.unshift(tr(lang, 'Unlimited', '无限额度'));
+  return parts.join(' · ');
 }
 
 const ToggleSwitch: React.FC<{
@@ -142,7 +119,6 @@ export const SettingsView: React.FC<{
     value: string;
     error?: string;
   } | null>(null);
-  const [clearCloudConfirmOpen, setClearCloudConfirmOpen] = useState(false);
   const [agyNotice, setAgyNotice] = useState<string | null>(null);
   const [diagLogs, setDiagLogs] = useState<DiagnosticLogEntry[] | null>(null);
 
@@ -314,44 +290,13 @@ export const SettingsView: React.FC<{
     setCloudNotice(null);
     const res = await window.quotaCheck.syncCloudNow(provider);
     setCloudBusy(false);
-    if (res.ok) {
-      const synced = res.synced ?? 0;
-      const skipped = res.skipped ?? 0;
-      setCloudNotice({
-        ok: true,
-        text:
-          synced > 0
-            ? tr(
-                lang,
-                `Synced ${synced} service(s) to cloud${skipped > 0 ? ` (${skipped} waiting for local data)` : ''}.`,
-                `已推送 ${synced} 个服务到云端${skipped > 0 ? `（${skipped} 个暂无本地数据已跳过）` : ''}。`
-              )
-            : tr(
-                lang,
-                'No local quota snapshots available to push yet — refresh local quotas first.',
-                '当前没有可推送的本地额度快照，请先刷新本地额度。'
-              ),
-      });
-    } else {
-      setCloudNotice({
-        ok: false,
-        text: res.error || tr(lang, 'Cloud sync failed.', '云端同步失败。'),
-      });
-    }
-  };
-
-  const handleClearCloudSnapshots = async () => {
-    setClearCloudConfirmOpen(false);
-    setCloudBusy(true);
-    setCloudNotice(null);
-    const res = await window.quotaCheck.clearCloudSnapshots();
-    setCloudBusy(false);
-    setCloudNotice({
-      ok: res.ok,
-      text: res.ok
-        ? tr(lang, 'Cleared all 4 cloud snapshots.', '已清除云端全部 4 个平台的额度快照。')
-        : res.error || tr(lang, 'Failed to clear cloud snapshots.', '清除云端快照失败。'),
-    });
+    const { synced = 0, unchanged = 0, skipped = 0, failed = 0 } = res;
+    const summary = tr(
+      lang,
+      `Updated ${synced} · Already current or newer ${unchanged} · Skipped ${skipped} · Failed ${failed}`,
+      `已更新 ${synced} · 云端相同或更新 ${unchanged} · 已跳过 ${skipped} · 失败 ${failed}`
+    );
+    setCloudNotice({ ok: res.ok, text: res.error ? summary + ' — ' + res.error : summary });
   };
 
   const navItems: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
@@ -1075,8 +1020,8 @@ export const SettingsView: React.FC<{
             <div className="page-desc">
               {tr(
                 lang,
-                'Push fresh local quota snapshots to your private cloud dashboard via /api/quota. Uses the unified global network proxy.',
-                '通过 /api/quota 将本地采集到的额度快照自动推送至你的私人云端看板，复用统一全局代理配置。'
+                'Push fresh local quota snapshots to your private cloud dashboard via /api/quota/mac. Uses the unified global network proxy.',
+                '通过 /api/quota/mac 将本地采集到的额度快照自动推送至你的私人云端看板，复用统一全局代理配置。'
               )}
             </div>
 
@@ -1216,7 +1161,7 @@ export const SettingsView: React.FC<{
                 <div style={{ minWidth: 160 }}>
                   <div className="prefs-row-title">{tr(lang, 'Cloud Server URL', '云端服务地址')}</div>
                   <div className="prefs-row-sub">
-                    {tr(lang, 'Endpoint /api/quota will be appended automatically.', '自动请求该域名下的 /api/quota 接口。')}
+                    {tr(lang, 'Reads use /api/quota and uploads use /api/quota/mac.', '读取使用 /api/quota，上传使用 /api/quota/mac。')}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 260 }}>
@@ -1284,18 +1229,18 @@ export const SettingsView: React.FC<{
               </div>
             </div>
 
-            {/* 4 Cloud-Supported Providers Card */}
+            {/* Cloud providers */}
             <div className="prefs-card">
               <div className="prefs-row" style={{ background: 'var(--bg-fill)' }}>
                 <div>
                   <div className="prefs-row-title" style={{ fontSize: 12 }}>
-                    {tr(lang, 'Synced Services (4 API Platforms)', '同步平台（云端 API 支持 4 个平台）')}
+                    {tr(lang, 'Synced Services', '同步平台')}
                   </div>
                   <div className="prefs-row-sub">
                     {tr(
                       lang,
-                      'Claude Code, Cursor, and OpenCode Go remain local-only until the cloud API adds support.',
-                      '云端接口当前支持编号 0–3 四个平台；Claude Code、Cursor、OpenCode Go 仅保留在本地显示。'
+                      'Choose which services to sync automatically. Claude Code, Cursor and OpenCode Go are off by default.',
+                      '选择自动同步的平台。Claude Code、Cursor 和 OpenCode Go 默认关闭。'
                     )}
                   </div>
                 </div>
@@ -1321,9 +1266,6 @@ export const SettingsView: React.FC<{
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <span style={{ fontWeight: 600, fontSize: 12.5 }}>{desc.title}</span>
-                          <span className="auth-pill mono" data-cat="none">
-                            #{status.providerCode}
-                          </span>
                           {pushedAge && (
                             <span className="auth-pill" data-cat="local">
                               {tr(lang, `Pushed ${pushedAge}`, `${pushedAge}已推送`)}
@@ -1337,7 +1279,7 @@ export const SettingsView: React.FC<{
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
                           {tr(lang, 'Cloud', '云端')}:{' '}
-                          {formatCloudRemoteSummary(id, status.remoteData, lang)}
+                          {formatCloudRemoteSummary(status.remoteData, lang)}
                           {remoteAge ? ` · ${remoteAge}` : ''}
                         </div>
                         {status.lastError && (
@@ -1398,14 +1340,6 @@ export const SettingsView: React.FC<{
                       : tr(lang, 'Ready to sync once signed in.', '登录云端后即可开始同步。')}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    disabled={cloudBusy || cloudSync.syncing || !cloudSync.manualCookieConfigured}
-                    onClick={() => setClearCloudConfirmOpen(true)}
-                  >
-                    <Trash2 size={12} />
-                    {tr(lang, 'Clear Cloud…', '清除云端快照…')}
-                  </button>
                   <button
                     className="btn btn-primary btn-sm"
                     disabled={cloudBusy || cloudSync.syncing || !cloudSync.manualCookieConfigured}
@@ -1847,37 +1781,6 @@ export const SettingsView: React.FC<{
         );
       })()}
 
-      {/* Confirm DELETE /api/quota Modal */}
-      {clearCloudConfirmOpen && (
-        <div className="modal-backdrop" onClick={() => setClearCloudConfirmOpen(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--danger)' }}>
-              {tr(lang, 'Clear All Cloud Snapshots?', '确认清除云端全部快照？')}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.5 }}>
-              {tr(
-                lang,
-                'This sends DELETE /api/quota and removes cloud snapshots for all 4 platforms (Codex, Antigravity, Command Code, GitHub Copilot). Local history on this computer is not affected, and newer local refreshes will upload again.',
-                '此操作将调用 DELETE /api/quota，清空云端所有 4 个平台（Codex、Antigravity、Command Code、GitHub Copilot）的最新快照。本机历史记录不受影响，之后产生的新本地采集结果仍可重新推送。'
-              )}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-              <button className="btn" onClick={() => setClearCloudConfirmOpen(false)}>
-                {tr(lang, 'Cancel', '取消')}
-              </button>
-              <button
-                className="btn btn-danger"
-                style={{ borderColor: 'var(--danger)' }}
-                disabled={cloudBusy}
-                onClick={() => void handleClearCloudSnapshots()}
-              >
-                <Trash2 size={12} />
-                {tr(lang, 'Confirm Clear All', '确认清除全部')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };
