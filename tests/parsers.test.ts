@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseAntigravityCliResponse } from '../src/main/providers/antigravity';
-import { formatClaudePlanName, parseClaudeProfile, parseClaudeResponse } from '../src/main/providers/claude';
+import {
+  formatClaudePlanName,
+  parseClaudeProfile,
+  parseClaudeResponse,
+} from '../src/main/providers/claude';
 import { formatCodexPlanName, parseCodexResponse } from '../src/main/providers/codex';
 import { parseCommandCodeResponse } from '../src/main/providers/command-code';
 import {
@@ -32,7 +36,7 @@ describe('Codex quota parser', () => {
           },
         },
       },
-      FIXED_NOW
+      FIXED_NOW,
     );
 
     expect(parsed.planType).toBe('Business');
@@ -63,7 +67,7 @@ describe('Claude quota & profile parser', () => {
           },
         ],
       },
-      FIXED_NOW
+      FIXED_NOW,
     );
 
     expect(snap.primaryLimit?.window.remainingPercent).toBe(62);
@@ -93,10 +97,22 @@ describe('Antigravity CLI quota parser', () => {
               {
                 name: 'Gemini',
                 buckets: [
-                  { id: 'gemini-argon-wtu-weekly', remaining_fraction: 0.7, reset_time: '2026-12-20T00:00:00Z' },
+                  {
+                    id: 'gemini-argon-wtu-weekly',
+                    remaining_fraction: 0.7,
+                    reset_time: '2026-12-20T00:00:00Z',
+                  },
                   { id: 'gemini-5h', remaining_fraction: 1.0, reset_time: '2026-12-13T15:00:00Z' },
-                  { id: 'gemini-weekly', remaining_fraction: 0.85, reset_time: '2026-12-19T00:00:00Z' },
-                  { id: 'gemini-carbon-wtu-weekly', remaining_fraction: 0.9, reset_time: '2026-12-20T00:00:00Z' },
+                  {
+                    id: 'gemini-weekly',
+                    remaining_fraction: 0.85,
+                    reset_time: '2026-12-19T00:00:00Z',
+                  },
+                  {
+                    id: 'gemini-carbon-wtu-weekly',
+                    remaining_fraction: 0.9,
+                    reset_time: '2026-12-20T00:00:00Z',
+                  },
                 ],
               },
               {
@@ -110,7 +126,7 @@ describe('Antigravity CLI quota parser', () => {
           },
         },
       },
-      FIXED_NOW
+      FIXED_NOW,
     );
 
     expect(snap).toBeDefined();
@@ -142,7 +158,7 @@ describe('Cursor quota parser', () => {
           },
         },
       },
-      FIXED_NOW
+      FIXED_NOW,
     );
 
     expect(snap.planType).toBe('Pro Plus');
@@ -153,7 +169,10 @@ describe('Cursor quota parser', () => {
     expect(snap.auxiliaryLimits[0]?.id).toBe('cursor-api');
     expect(snap.auxiliaryLimits[0]?.window.remainingPercent).toBe(55);
 
-    const unlimited = parseCursorResponse({ isUnlimited: true, membershipType: 'enterprise' }, FIXED_NOW);
+    const unlimited = parseCursorResponse(
+      { isUnlimited: true, membershipType: 'enterprise' },
+      FIXED_NOW,
+    );
     expect(unlimited.isUnlimited).toBe(true);
   });
 });
@@ -169,7 +188,7 @@ describe('Command Code & OpenCode Go parsers', () => {
         credits: { monthlyCredits: 35 },
       },
       { data: { planId: 'goat_monthly', currentPeriodEnd: '2027-01-01T00:00:00Z' } },
-      FIXED_NOW
+      FIXED_NOW,
     );
 
     expect(planType).toBe('GOAT');
@@ -190,7 +209,7 @@ describe('Command Code & OpenCode Go parsers', () => {
           monthly: { percent: 12.5, resetsAt: '2027-01-01T00:00:00Z' },
         },
       },
-      FIXED_NOW
+      FIXED_NOW,
     );
 
     expect(snap?.primaryLimit?.window.remainingPercent).toBe(0);
@@ -212,7 +231,7 @@ describe('GitHub Copilot parser', () => {
           completions: { remaining: 1500, entitlement: 2000, percent_remaining: 75 },
         },
       },
-      FIXED_NOW
+      FIXED_NOW,
     );
 
     expect(planType).toBe('Pro');
@@ -232,7 +251,7 @@ describe('GitHub Copilot parser', () => {
           { product: 'Actions', unitType: 'minutes', grossQuantity: 100 },
         ],
       },
-      FIXED_NOW
+      FIXED_NOW,
     );
     expect(snap?.primaryLimit?.id).toBe('copilot-ai-credits');
     expect(snap?.primaryLimit?.window.usedCount).toBe(15.75);

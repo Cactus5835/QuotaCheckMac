@@ -76,7 +76,7 @@ export class SettingsStore {
 
   private mergeProviders(
     base: Record<ProviderId, ProviderDisplayConfig>,
-    incoming: Partial<Record<ProviderId, Partial<ProviderDisplayConfig>>>
+    incoming: Partial<Record<ProviderId, Partial<ProviderDisplayConfig>>>,
   ): Record<ProviderId, ProviderDisplayConfig> {
     const result = {} as Record<ProviderId, ProviderDisplayConfig>;
     for (const id of DEFAULT_SERVICE_ORDER) {
@@ -91,7 +91,7 @@ export class SettingsStore {
 
   private mergeCloudSync(
     base: CloudSyncSettings,
-    incoming?: Partial<CloudSyncSettings>
+    incoming?: Partial<CloudSyncSettings>,
   ): CloudSyncSettings {
     const defaults = createDefaultCloudSyncSettings();
     const candidateHeartbeat = (incoming?.heartbeatMinutes ??
@@ -120,7 +120,7 @@ export class SettingsStore {
 
     const providers = this.mergeProviders(defaults.providers, saved.providers ?? {});
     const refreshIntervalMinutes = VALID_INTERVALS.has(
-      saved.refreshIntervalMinutes as RefreshIntervalMinutes
+      saved.refreshIntervalMinutes as RefreshIntervalMinutes,
     )
       ? (saved.refreshIntervalMinutes as RefreshIntervalMinutes)
       : defaults.refreshIntervalMinutes;

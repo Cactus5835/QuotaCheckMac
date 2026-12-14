@@ -32,7 +32,7 @@ function createFakeJwt(payload: Record<string, unknown>): string {
 }
 
 function makeMockFetcher(
-  handler: (url: string, init?: RequestInit) => { status: number; body: unknown }
+  handler: (url: string, init?: RequestInit) => { status: number; body: unknown },
 ): FetchLike {
   return async (url, init) => {
     const res = handler(url, init);
@@ -169,7 +169,7 @@ describe('Auth Priority Strategy (Local First -> OAuth Fallback)', () => {
           return { status: 200, body: { five_hour: { utilization: 25 } } };
         }
         return { status: 200, body: { organization: { organization_type: 'claude_max' } } };
-      })
+      }),
     );
 
     const result = await claudeProvider.fetch({
@@ -206,13 +206,16 @@ describe('Auth Priority Strategy (Local First -> OAuth Fallback)', () => {
     fs.writeFileSync(
       path.join(homeDir, '.codex', 'auth.json'),
       JSON.stringify({ tokens: { access_token: localJwt, id_token: localJwt } }),
-      'utf8'
+      'utf8',
     );
 
     const vault = new OAuthVaultStore(dataDir);
     vault.setOAuth({
       provider: 'codex',
-      accessToken: createFakeJwt({ email: 'oauth@example.com', exp: Math.floor((nowMs + 3600_000) / 1000) }),
+      accessToken: createFakeJwt({
+        email: 'oauth@example.com',
+        exp: Math.floor((nowMs + 3600_000) / 1000),
+      }),
       email: 'oauth@example.com',
       updatedAt: new Date(nowMs).toISOString(),
     });
@@ -228,7 +231,7 @@ describe('Auth Priority Strategy (Local First -> OAuth Fallback)', () => {
             rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 18000 } },
           },
         };
-      })
+      }),
     );
 
     const res = await codexProvider.fetch({
@@ -270,7 +273,7 @@ describe('Auth Priority Strategy (Local First -> OAuth Fallback)', () => {
             },
           },
         };
-      })
+      }),
     );
 
     // 1. Local GH_TOKEN takes priority over OAuth
@@ -278,7 +281,11 @@ describe('Auth Priority Strategy (Local First -> OAuth Fallback)', () => {
       network,
       vault,
       authMode: 'auto',
-      envOptions: { homeDir, env: { PATH: '', GH_TOKEN: 'gho_local_env_token' }, platform: 'linux' },
+      envOptions: {
+        homeDir,
+        env: { PATH: '', GH_TOKEN: 'gho_local_env_token' },
+        platform: 'linux',
+      },
     });
     expect(localRes.ok).toBe(true);
     if (localRes.ok) {
@@ -307,7 +314,7 @@ describe('Auth Priority Strategy (Local First -> OAuth Fallback)', () => {
     fs.writeFileSync(
       path.join(homeDir, '.pi', 'agent', 'auth.json'),
       JSON.stringify({ commandcode: { key: 'pi_commandcode_secret_key_123' } }),
-      'utf8'
+      'utf8',
     );
     const fromPi = readLocalCommandCodeCredential({
       homeDir,

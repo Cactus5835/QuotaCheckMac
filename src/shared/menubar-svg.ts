@@ -59,7 +59,7 @@ function renderLogoSvgGroup(
   paths: Array<{ d: string; fillRule?: 'evenodd' | 'nonzero' }>,
   x: number,
   y: number,
-  size: number
+  size: number,
 ): string {
   const pathNodes = paths
     .map((p) => {
@@ -73,7 +73,7 @@ function renderLogoSvgGroup(
 export function collectMenuBarSegments(
   visibleProviders: ProviderId[],
   snapshots: Partial<Record<ProviderId, QuotaSnapshot>>,
-  windowChoice: MenuBarWindowChoice
+  windowChoice: MenuBarWindowChoice,
 ): MenuBarBadgeSegment[] {
   return visibleProviders.map((provider) => ({
     provider,
@@ -83,7 +83,7 @@ export function collectMenuBarSegments(
 
 function resolveSegmentTextWidth(
   text: string,
-  measuredWidths?: ReadonlyMap<string, number> | Record<string, number>
+  measuredWidths?: ReadonlyMap<string, number> | Record<string, number>,
 ): number {
   let measured: number | undefined;
   if (measuredWidths) {
@@ -103,7 +103,7 @@ export function buildMenuBarBadgeSvg(
   visibleProviders: ProviderId[],
   snapshots: Partial<Record<ProviderId, QuotaSnapshot>>,
   windowChoice: MenuBarWindowChoice,
-  measuredWidths?: ReadonlyMap<string, number> | Record<string, number>
+  measuredWidths?: ReadonlyMap<string, number> | Record<string, number>,
 ): MenuBarSvgResult {
   const iconY = (MENUBAR_HEIGHT - ICON_SIZE) / 2;
 
@@ -116,7 +116,7 @@ export function buildMenuBarBadgeSvg(
         APP_PLACEHOLDER_LOGO.paths,
         HORIZONTAL_PADDING,
         iconY,
-        ICON_SIZE
+        ICON_SIZE,
       ),
       '</svg>',
     ].join('');
@@ -137,7 +137,7 @@ export function buildMenuBarBadgeSvg(
     const textWidth = resolveSegmentTextWidth(segment.text, measuredWidths);
     const baselineY = 15.2;
     elements.push(
-      `<text x="${cursorX}" y="${baselineY}" fill="#000000" font-family="${MENUBAR_FONT_FAMILY}" font-size="${MENUBAR_FONT_SIZE}" font-weight="${MENUBAR_FONT_WEIGHT}" style="font-variant-numeric: tabular-nums;">${escapeXml(segment.text)}</text>`
+      `<text x="${cursorX}" y="${baselineY}" fill="#000000" font-family="${MENUBAR_FONT_FAMILY}" font-size="${MENUBAR_FONT_SIZE}" font-weight="${MENUBAR_FONT_WEIGHT}" style="font-variant-numeric: tabular-nums;">${escapeXml(segment.text)}</text>`,
     );
     cursorX += textWidth;
   });

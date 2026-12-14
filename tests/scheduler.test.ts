@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  computeFailureCooldownMs,
-  decideRefreshGate,
-} from '../src/main/scheduler';
+import { computeFailureCooldownMs, decideRefreshGate } from '../src/main/scheduler';
 import type { ProviderRuntimeState } from '../src/shared/types';
 
 function makeState(patch: Partial<ProviderRuntimeState> = {}): ProviderRuntimeState {

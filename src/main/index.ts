@@ -55,7 +55,7 @@ function syncHudAndTray(payload: AppStatePayload): void {
     windowManager.syncFloatingHud(
       payload.settings.floatingHudEnabled,
       hudRows,
-      payload.settings.floatingHudPosition
+      payload.settings.floatingHudPosition,
     );
   }
 }
@@ -130,42 +130,40 @@ function setupAppMenu(): void {
 
 function registerIpcHandlers(): void {
   ipcMain.handle('app:get-state', () => appState?.getPayload());
-  ipcMain.handle('app:refresh-now', (_e, provider?: ProviderId) =>
-    appState?.refreshNow(provider)
-  );
+  ipcMain.handle('app:refresh-now', (_e, provider?: ProviderId) => appState?.refreshNow(provider));
   ipcMain.handle('app:update-settings', (_e, patch: Partial<AppSettings>) =>
-    appState?.updateSettings(patch)
+    appState?.updateSettings(patch),
   );
   ipcMain.handle(
     'app:update-provider-config',
     (_e, provider: ProviderId, patch: Partial<ProviderDisplayConfig>) =>
-      appState?.updateProviderConfig(provider, patch)
+      appState?.updateProviderConfig(provider, patch),
   );
   ipcMain.handle('app:reorder-services', (_e, newOrder: ProviderId[]) =>
-    appState?.reorderServices(newOrder)
+    appState?.reorderServices(newOrder),
   );
   ipcMain.handle('oauth:start', (_e, provider: ProviderId) => appState?.startOAuth(provider));
   ipcMain.handle('oauth:submit-code', (_e, provider: ProviderId, codeOrUrl: string) =>
-    appState?.submitOAuthCode(provider, codeOrUrl)
+    appState?.submitOAuthCode(provider, codeOrUrl),
   );
   ipcMain.handle('oauth:cancel', (_e, provider: ProviderId) => appState?.cancelOAuth(provider));
   ipcMain.handle('oauth:disconnect', (_e, provider: ProviderId) =>
-    appState?.disconnectOAuth(provider)
+    appState?.disconnectOAuth(provider),
   );
   ipcMain.handle(
     'cred:save-manual',
     (_e, provider: ProviderId, value: string, kind?: 'apiKey' | 'cookie' | 'token') =>
-      appState?.saveManualCredential(provider, value, kind)
+      appState?.saveManualCredential(provider, value, kind),
   );
   ipcMain.handle('cred:clear-manual', (_e, provider: ProviderId) =>
-    appState?.clearManualCredential(provider)
+    appState?.clearManualCredential(provider),
   );
   ipcMain.handle('cloud:open-login', () => appState?.openCloudLogin());
   ipcMain.handle('cloud:save-cookie', (_e, cookie: string) => appState?.saveCloudCookie(cookie));
   ipcMain.handle('cloud:clear-cookie', () => appState?.clearCloudCookie());
   ipcMain.handle('cloud:test-connection', () => appState?.testCloudConnection());
   ipcMain.handle('cloud:sync-now', (_e, provider?: CloudSyncProviderId) =>
-    appState?.syncCloudNow(provider)
+    appState?.syncCloudNow(provider),
   );
   ipcMain.handle('clipboard:read-text', () => clipboard.readText());
   ipcMain.handle('window:open-main', (_e, tab: MainTab, section?: SettingsSection) => {
@@ -332,7 +330,9 @@ void app.whenReady().then(async () => {
         errors.push(`${label} render-process-gone: ${details.reason}`);
       });
       if (win.webContents.isLoading()) {
-        await new Promise<void>((resolve) => win.webContents.once('did-finish-load', () => resolve()));
+        await new Promise<void>((resolve) =>
+          win.webContents.once('did-finish-load', () => resolve()),
+        );
       }
       // Allow React mount + IPC state load
       await new Promise((r) => setTimeout(r, 700));
@@ -410,18 +410,35 @@ void app.whenReady().then(async () => {
                 const { snapshots } = JSON.parse(body);
                 const [snap] = snapshots;
                 const limit = snap.primaryLimit;
-                if (snapshots.length !== 1 || snap.provider !== 'codex' ||
-                    !Array.isArray(snap.modelLimits) || !Array.isArray(snap.auxiliaryLimits) ||
-                    limit.window.remainingPercent !== 75 || 'usedPercent' in limit.window) {
+                if (
+                  snapshots.length !== 1 ||
+                  snap.provider !== 'codex' ||
+                  !Array.isArray(snap.modelLimits) ||
+                  !Array.isArray(snap.auxiliaryLimits) ||
+                  limit.window.remainingPercent !== 75 ||
+                  'usedPercent' in limit.window
+                ) {
                   throw new Error('invalid snapshot');
                 }
-                records = [{
-                  provider: snap.provider, at: Date.parse(snap.fetchedAt),
-                  data: { source: 'QuotaCheckMac', unlimited: false, rows: [{
-                    label: limit.displayName, kind: limit.kind, active: true,
-                    remaining: limit.window.remainingPercent, reset: null,
-                  }] },
-                }];
+                records = [
+                  {
+                    provider: snap.provider,
+                    at: Date.parse(snap.fetchedAt),
+                    data: {
+                      source: 'QuotaCheckMac',
+                      unlimited: false,
+                      rows: [
+                        {
+                          label: limit.displayName,
+                          kind: limit.kind,
+                          active: true,
+                          remaining: limit.window.remainingPercent,
+                          reset: null,
+                        },
+                      ],
+                    },
+                  },
+                ];
                 res.end('{"ok":true,"source":"QuotaCheckMac"}');
               } catch {
                 res.writeHead(400).end('{"error":"invalid-snapshot"}');
@@ -451,7 +468,7 @@ void app.whenReady().then(async () => {
               onStateChange: () => {},
             });
             await cloud.saveManualCookie(
-              `curl '${origin}/api/quota' \\\n  -H 'accept: application/json' \\\n  -b 'session_test=abc123; _puid=42'`
+              `curl '${origin}/api/quota' \\\n  -H 'accept: application/json' \\\n  -b 'session_test=abc123; _puid=42'`,
             );
             await cloud.onProviderSnapshotUpdated('codex', {
               provider: 'codex',
@@ -470,17 +487,17 @@ void app.whenReady().then(async () => {
             const postReq = seen.find((s) => s.method === 'POST');
             const originMatched = postReq?.headers.origin === origin;
             const cookieMatched = seen.every(
-              (s) => s.headers.cookie === 'session_test=abc123; _puid=42'
+              (s) => s.headers.cookie === 'session_test=abc123; _puid=42',
             );
             const quotaHeaderMatched =
               postReq?.headers['x-quotacheck'] === 'QuotaCheckMac/1' &&
               String(postReq?.headers['content-type'] || '').includes('application/json');
             const noLeakedInternalHeaders = seen.every(
-              (s) => !('x-qc-origin' in s.headers) && !('x-qc-cookie' in s.headers)
+              (s) => !('x-qc-origin' in s.headers) && !('x-qc-cookie' in s.headers),
             );
             resolve({
               ok:
-                seen.map(s => s.method).join(',') === 'GET,POST,GET' &&
+                seen.map((s) => s.method).join(',') === 'GET,POST,GET' &&
                 remote?.rows[0]?.remaining === 75 &&
                 originMatched &&
                 cookieMatched &&
@@ -577,7 +594,7 @@ void app.whenReady().then(async () => {
               fetchedAt: new Date().toISOString(),
             },
           },
-          'both'
+          'both',
         );
         if (process.env.QUOTACHECK_BADGE_OUT) {
           fs.mkdirSync(path.dirname(process.env.QUOTACHECK_BADGE_OUT), { recursive: true });

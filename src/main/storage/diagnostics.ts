@@ -14,7 +14,10 @@ function hashToken(value: string): string {
 export function redactSensitiveText(input: string): string {
   let text = input;
   // Redact JWTs
-  text = text.replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/g, '[REDACTED_JWT]');
+  text = text.replace(
+    /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/g,
+    '[REDACTED_JWT]',
+  );
   // Redact Authorization Bearer headers
   text = text.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED_TOKEN]');
   // Redact Cursor session cookie
@@ -23,12 +26,18 @@ export function redactSensitiveText(input: string): string {
   text = text.replace(/((?:^|[\r\n])\s*(?:Set-)?Cookie:\s*)[^\r\n]+/gi, '$1[REDACTED_COOKIE]');
   text = text.replace(
     /((?:__Secure-next-auth\.session-token|__Host-[A-Za-z0-9_.-]+|oai-[A-Za-z0-9_.-]+|cf_clearance|_puid|session_token)=)[^\s;,"']+/gi,
-    '$1[REDACTED_COOKIE]'
+    '$1[REDACTED_COOKIE]',
   );
   // Redact common API key prefixes
-  text = text.replace(/\b(sk-[A-Za-z0-9_-]{10,}|gh[pou]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|at-[A-Za-z0-9._-]{10,})\b/g, '[REDACTED_KEY]');
+  text = text.replace(
+    /\b(sk-[A-Za-z0-9_-]{10,}|gh[pou]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|at-[A-Za-z0-9._-]{10,})\b/g,
+    '[REDACTED_KEY]',
+  );
   // Redact email addresses with deterministic short hash
-  text = text.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, (match) => `[email:${hashToken(match.toLowerCase())}]`);
+  text = text.replace(
+    /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+    (match) => `[email:${hashToken(match.toLowerCase())}]`,
+  );
   return text;
 }
 
@@ -82,7 +91,7 @@ export class DiagnosticLogger {
       ...headerLines.map((line) => redactSensitiveText(line)),
       '',
       ...this.entries.map(
-        (e) => `[${e.timestamp}] [${e.level.toUpperCase()}] [${e.scope}] ${e.message}`
+        (e) => `[${e.timestamp}] [${e.level.toUpperCase()}] [${e.scope}] ${e.message}`,
       ),
       '',
     ];

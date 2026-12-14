@@ -1,9 +1,6 @@
 import { authSourceCategory } from '../../shared/i18n';
 import type { AccountSummary, QuotaLimit, QuotaSnapshot } from '../../shared/types';
-import {
-  parseCursorAccessToken,
-  readLocalCursorCredential,
-} from '../auth/local-credentials';
+import { parseCursorAccessToken, readLocalCursorCredential } from '../auth/local-credentials';
 import { classifyTransportError, makeHttpFailure } from '../network';
 import {
   executeWithAuthPriority,
@@ -49,7 +46,7 @@ function formatPlanType(raw: unknown): string | undefined {
 
 export function parseCursorResponse(
   root: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): QuotaSnapshot {
   const individual = (root.individualUsage as Record<string, unknown> | undefined) ?? {};
   const plan = (individual.plan as Record<string, unknown> | undefined) ?? {};
@@ -79,7 +76,11 @@ export function parseCursorResponse(
     ratioPercent(overall) ??
     ratioPercent(pooled);
 
-  const makeLimit = (id: string, displayName: string, used: number | undefined): QuotaLimit | undefined => {
+  const makeLimit = (
+    id: string,
+    displayName: string,
+    used: number | undefined,
+  ): QuotaLimit | undefined => {
     if (used === undefined) return undefined;
     const clamped = Math.max(0, Math.min(100, used));
     return {
@@ -125,7 +126,7 @@ async function fetchCursorHttp(
   ctx: ProviderContext,
   cookieHeader: string,
   baseAccount: AccountSummary,
-  nowMs: number
+  nowMs: number,
 ): Promise<ProviderFetchResult> {
   try {
     const res = await ctx.network.request({
@@ -138,7 +139,11 @@ async function fetchCursorHttp(
       timeoutMs: 30_000,
     });
     if (res.status < 200 || res.status >= 300) {
-      return { ok: false, failure: makeHttpFailure(res.status, res.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(res.status, res.bodyText),
+        account: baseAccount,
+      };
     }
     const json = JSON.parse(res.bodyText) as Record<string, unknown>;
     const parsed = parseCursorResponse(json, nowMs);
@@ -197,7 +202,10 @@ export const cursorProvider: ProviderAdapter = {
       hasAppAuth: Boolean(oauth || manual),
       tryLocal: async () => {
         if (!local) {
-          return { ok: false, failure: { code: 'missingToken', message: 'Cursor local login not found' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'Cursor local login not found' },
+          };
         }
         const baseAccount: AccountSummary = {
           email: local.email,
@@ -209,7 +217,11 @@ export const cursorProvider: ProviderAdapter = {
         if (local.expired) {
           return {
             ok: false,
-            failure: { code: 'credentialsExpired', authFailure: true, message: 'Cursor local token expired' },
+            failure: {
+              code: 'credentialsExpired',
+              authFailure: true,
+              message: 'Cursor local token expired',
+            },
             account: baseAccount,
           };
         }
@@ -217,7 +229,12 @@ export const cursorProvider: ProviderAdapter = {
       },
       tryAppAuth: async () => {
         if (oauth) {
-          const parsed = parseCursorAccessToken(oauth.accessToken, 'oauth', 'QuotaCheck OAuth', nowMs);
+          const parsed = parseCursorAccessToken(
+            oauth.accessToken,
+            'oauth',
+            'QuotaCheck OAuth',
+            nowMs,
+          );
           const cookieHeader =
             parsed?.cookieHeader ??
             (oauth.accountId
@@ -241,7 +258,10 @@ export const cursorProvider: ProviderAdapter = {
           };
           return fetchCursorHttp(ctx, cookieHeader, baseAccount, nowMs);
         }
-        return { ok: false, failure: { code: 'missingToken', message: 'Cursor OAuth not configured' } };
+        return {
+          ok: false,
+          failure: { code: 'missingToken', message: 'Cursor OAuth not configured' },
+        };
       },
     });
   },

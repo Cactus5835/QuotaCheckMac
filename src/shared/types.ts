@@ -1,11 +1,5 @@
 export type ProviderId =
-  | 'codex'
-  | 'claude'
-  | 'antigravity'
-  | 'cursor'
-  | 'commandCode'
-  | 'opencodeGo'
-  | 'copilot';
+  'codex' | 'claude' | 'antigravity' | 'cursor' | 'commandCode' | 'opencodeGo' | 'copilot';
 
 export type CloudSyncProviderId = ProviderId;
 
@@ -33,7 +27,10 @@ export interface CloudLimit extends Pick<QuotaLimit, 'kind' | 'displayName' | 'i
   window: Pick<QuotaWindow, 'remainingPercent' | 'resetsAt' | 'count' | 'total' | 'usedCount'>;
 }
 
-export interface CloudSnapshot extends Pick<QuotaSnapshot, 'provider' | 'fetchedAt' | 'isUnlimited'> {
+export interface CloudSnapshot extends Pick<
+  QuotaSnapshot,
+  'provider' | 'fetchedAt' | 'isUnlimited'
+> {
   primaryLimit?: CloudLimit;
   secondaryLimit?: CloudLimit;
   auxiliaryLimits: CloudLimit[];
@@ -53,22 +50,11 @@ export interface CloudSyncSettings {
   providers: Record<CloudSyncProviderId, boolean>;
 }
 
-export type CloudAuthStatus =
-  | 'signedOut'
-  | 'connected'
-  | 'expired'
-  | 'checking'
-  | 'error';
+export type CloudAuthStatus = 'signedOut' | 'connected' | 'expired' | 'checking' | 'error';
 
 export type CloudAuthSource = 'cookie' | 'none';
 
-export type CloudErrorCode =
-  | 'auth'
-  | 'forbidden'
-  | 'network'
-  | 'http'
-  | 'invalidUrl'
-  | 'payload';
+export type CloudErrorCode = 'auth' | 'forbidden' | 'network' | 'http' | 'invalidUrl' | 'payload';
 
 export interface CloudProviderSyncStatus {
   provider: CloudSyncProviderId;
@@ -159,12 +145,7 @@ export interface AccountSummary {
   sourceDetail?: string;
 }
 
-export type NetworkFailureKind =
-  | 'offline'
-  | 'cannotConnect'
-  | 'timedOut'
-  | 'tls'
-  | 'other';
+export type NetworkFailureKind = 'offline' | 'cannotConnect' | 'timedOut' | 'tls' | 'other';
 
 export type QuotaErrorCode =
   | 'missingToken'
@@ -209,12 +190,7 @@ export interface ProviderRuntimeState {
 }
 
 export type ServiceStatusIndicator =
-  | 'none'
-  | 'minor'
-  | 'major'
-  | 'critical'
-  | 'maintenance'
-  | 'unknown';
+  'none' | 'minor' | 'major' | 'critical' | 'maintenance' | 'unknown';
 
 export interface ServiceStatusSnapshot {
   indicator: ServiceStatusIndicator;
@@ -342,7 +318,7 @@ export interface QuotaCheckBridge {
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
   updateProviderConfig: (
     provider: ProviderId,
-    patch: Partial<ProviderDisplayConfig>
+    patch: Partial<ProviderDisplayConfig>,
   ) => Promise<AppSettings>;
   reorderServices: (newOrder: ProviderId[]) => Promise<AppSettings>;
   startOAuth: (provider: ProviderId) => Promise<OAuthFlowState>;
@@ -352,12 +328,12 @@ export interface QuotaCheckBridge {
   saveManualCredential: (
     provider: ProviderId,
     value: string,
-    kind?: 'apiKey' | 'cookie' | 'token'
+    kind?: 'apiKey' | 'cookie' | 'token',
   ) => Promise<{ ok: boolean; error?: string }>;
   clearManualCredential: (provider: ProviderId) => Promise<void>;
   openCloudLogin: () => Promise<{ ok: boolean; error?: string }>;
   saveCloudCookie: (
-    cookieOrCurl: string
+    cookieOrCurl: string,
   ) => Promise<{ ok: boolean; verified?: boolean; error?: string }>;
   clearCloudCookie: () => Promise<void>;
   testCloudConnection: () => Promise<CloudSyncActionResult>;

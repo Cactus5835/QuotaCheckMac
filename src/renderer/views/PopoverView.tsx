@@ -1,10 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { BarChart3, Cloud, LogIn, Power, RefreshCw, Settings, Upload } from 'lucide-react';
-import {
-  authSourceBadgeLabel,
-  formatRelativeAge,
-  tr,
-} from '@shared/i18n';
+import { authSourceBadgeLabel, formatRelativeAge, tr } from '@shared/i18n';
 import { PROVIDER_DESCRIPTORS } from '@shared/providers';
 import {
   computeHeaderStatus,
@@ -12,12 +8,7 @@ import {
   getServiceStatusColor,
   getShortLimitTag,
 } from '@shared/status';
-import type {
-  AppStatePayload,
-  ProviderId,
-  ProviderRuntimeState,
-  QuotaLimit,
-} from '@shared/types';
+import type { AppStatePayload, ProviderId, ProviderRuntimeState, QuotaLimit } from '@shared/types';
 import { ProviderTile } from '../components/Icons';
 import { ProgressBar } from '../components/ProgressBar';
 import { ResetTimeText } from '../components/ResetTimeText';
@@ -69,7 +60,15 @@ const ProviderBlock: React.FC<{
 
   const plan = snap?.planType || account?.planType || desc.vendor;
   const showEmail = settings.popoverShowsEmail && Boolean(account?.email);
-  const sourceCategory = account?.sourceCategory ?? (runtime.localDetected ? 'local' : runtime.oauthConfigured ? 'oauth' : runtime.manualKeyConfigured ? 'manual' : 'none');
+  const sourceCategory =
+    account?.sourceCategory ??
+    (runtime.localDetected
+      ? 'local'
+      : runtime.oauthConfigured
+        ? 'oauth'
+        : runtime.manualKeyConfigured
+          ? 'manual'
+          : 'none');
 
   const primary = snap?.primaryLimit;
   const isUnlimited = snap?.isUnlimited === true;
@@ -77,7 +76,9 @@ const ProviderBlock: React.FC<{
     ? Math.round(Math.max(0, Math.min(100, primary.window.remainingPercent)))
     : undefined;
   const primaryColor =
-    primaryRemaining !== undefined ? getQuotaStatusColor(primaryRemaining, isDark) : 'var(--text-secondary)';
+    primaryRemaining !== undefined
+      ? getQuotaStatusColor(primaryRemaining, isDark)
+      : 'var(--text-secondary)';
 
   const secondaryRows: QuotaLimit[] = [];
   if (snap?.secondaryLimit && snap.secondaryLimit.id !== primary?.id) {
@@ -162,11 +163,7 @@ const ProviderBlock: React.FC<{
 
         <div className="quota-right-col">
           {!isUnlimited && (
-            <ProgressBar
-              remainingPercent={primaryRemaining ?? 0}
-              isDark={isDark}
-              height={7}
-            />
+            <ProgressBar remainingPercent={primaryRemaining ?? 0} isDark={isDark} height={7} />
           )}
           <div className="quota-meta-row">
             <div>
@@ -193,7 +190,10 @@ const ProviderBlock: React.FC<{
                 </>
               ) : (
                 <>
-                  <div className="quota-reset-val" style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
+                  <div
+                    className="quota-reset-val"
+                    style={{ color: 'var(--text-secondary)', fontSize: 11 }}
+                  >
                     {account?.sourceDetail ??
                       (runtime.localDetected
                         ? runtime.localSourceDetail
@@ -221,11 +221,7 @@ const ProviderBlock: React.FC<{
         />
       ))}
 
-      {runtime.lastError && (
-        <div className="block-error-hint">
-          {runtime.lastError}
-        </div>
-      )}
+      {runtime.lastError && <div className="block-error-hint">{runtime.lastError}</div>}
     </div>
   );
 };
@@ -385,7 +381,7 @@ export const PopoverView: React.FC = () => {
               {tr(
                 lang,
                 'Enable services or sign in with OAuth in Settings.',
-                '请前往「设置 → 服务与凭据」开启服务或进行 OAuth 登录。'
+                '请前往「设置 → 服务与凭据」开启服务或进行 OAuth 登录。',
               )}
             </div>
             <button
@@ -398,12 +394,7 @@ export const PopoverView: React.FC = () => {
           </div>
         ) : (
           visibleIds.map((id) => (
-            <ProviderBlock
-              key={id}
-              state={state}
-              runtime={providers[id]}
-              nowMs={nowMs}
-            />
+            <ProviderBlock key={id} state={state} runtime={providers[id]} nowMs={nowMs} />
           ))
         )}
       </div>
@@ -414,10 +405,7 @@ export const PopoverView: React.FC = () => {
           title={cloudSync.lastError || tr(lang, 'Open Cloud Sync Settings', '打开云端同步设置')}
           onClick={() => void window.quotaCheck.openMainWindow('settings', 'cloud')}
         >
-          <span
-            className="cloud-dot"
-            style={{ backgroundColor: cloudDotColor }}
-          />
+          <span className="cloud-dot" style={{ backgroundColor: cloudDotColor }} />
           <Cloud size={12} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
           <span className="truncate">{cloudFooterLabel}</span>
         </button>

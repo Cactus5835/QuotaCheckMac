@@ -108,14 +108,17 @@ export async function executeWithAuthPriority(options: {
 
   return {
     ok: false,
-    failure: { code: 'missingToken', message: 'Not signed in (neither local nor OAuth configured)' },
+    failure: {
+      code: 'missingToken',
+      message: 'Not signed in (neither local nor OAuth configured)',
+    },
   };
 }
 
 export function preserveFutureResetDates(
   next: QuotaSnapshot,
   previous?: QuotaSnapshot,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): QuotaSnapshot {
   if (!previous || previous.provider !== next.provider) return next;
   const prevById = new Map<string, string>();
@@ -135,7 +138,7 @@ export function preserveFutureResetDates(
   }
 
   const carry = <T extends { id: string; window: { usedPercent: number; resetsAt?: string } }>(
-    limit: T | undefined
+    limit: T | undefined,
   ): T | undefined => {
     if (!limit || limit.window.resetsAt) return limit;
     if (next.provider === 'antigravity' && limit.window.usedPercent === 0) return limit;
@@ -158,6 +161,8 @@ export function preserveFutureResetDates(
 
 export interface ProviderAdapter {
   id: ProviderId;
-  probe(ctx: Pick<ProviderContext, 'vault' | 'envOptions' | 'allowKeychain'>): Promise<ProviderProbeInfo>;
+  probe(
+    ctx: Pick<ProviderContext, 'vault' | 'envOptions' | 'allowKeychain'>,
+  ): Promise<ProviderProbeInfo>;
   fetch(ctx: ProviderContext): Promise<ProviderFetchResult>;
 }

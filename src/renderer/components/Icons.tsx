@@ -12,13 +12,7 @@ export const ProviderLogoSvg: React.FC<{
   return (
     <svg width={size} height={size} viewBox={spec.viewBox} fill="none" aria-hidden="true">
       {spec.paths.map((p, idx) => (
-        <path
-          key={idx}
-          d={p.d}
-          fill={color}
-          fillRule={p.fillRule}
-          clipRule={p.fillRule}
-        />
+        <path key={idx} d={p.d} fill={color} fillRule={p.fillRule} clipRule={p.fillRule} />
       ))}
     </svg>
   );
@@ -28,7 +22,13 @@ export const AppLogoSvg: React.FC<{ size?: number; color?: string }> = ({
   size = 24,
   color = 'currentColor',
 }) => (
-  <svg width={size} height={size} viewBox={APP_PLACEHOLDER_LOGO.viewBox} fill="none" aria-hidden="true">
+  <svg
+    width={size}
+    height={size}
+    viewBox={APP_PLACEHOLDER_LOGO.viewBox}
+    fill="none"
+    aria-hidden="true"
+  >
     {APP_PLACEHOLDER_LOGO.paths.map((p, idx) => (
       <path key={idx} d={p.d} fill={color} fillRule={p.fillRule} clipRule={p.fillRule} />
     ))}

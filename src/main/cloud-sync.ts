@@ -54,7 +54,7 @@ export interface CloudTransport {
 }
 
 export function sanitizeCloudCookieInput(
-  raw: string
+  raw: string,
 ): { ok: true; value: string } | { ok: false; error: string } {
   const parsed = parseCloudCredentialInput(raw);
   if (!parsed.ok) {
@@ -164,7 +164,7 @@ export class ElectronCloudTransport implements CloudTransport {
   private async executeSessionFetch(
     sess: Electron.Session,
     req: CloudHttpRequest,
-    headers: Record<string, string>
+    headers: Record<string, string>,
   ): Promise<CloudHttpResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), req.timeoutMs ?? CLOUD_REQUEST_TIMEOUT_MS);
@@ -333,7 +333,7 @@ export class CloudSyncManager {
   }
 
   async saveManualCookie(
-    rawInput: string
+    rawInput: string,
   ): Promise<{ ok: boolean; verified?: boolean; error?: string }> {
     const lang = this.deps.getLanguage();
     const parsed = parseCloudCredentialInput(rawInput);
@@ -357,7 +357,7 @@ export class CloudSyncManager {
     this.transientCooldownUntilMs = 0;
     this.deps.logger.info(
       'cloud',
-      `Saved encrypted external-browser cloud Cookie (${parsed.format}, ${parsed.cookieCount} pairs)`
+      `Saved encrypted external-browser cloud Cookie (${parsed.format}, ${parsed.cookieCount} pairs)`,
     );
     this.emit();
 
@@ -393,7 +393,7 @@ export class CloudSyncManager {
   }
 
   async testConnection(
-    opts: { silentOnAuthFailure?: boolean } = {}
+    opts: { silentOnAuthFailure?: boolean } = {},
   ): Promise<CloudSyncActionResult> {
     const lang = this.deps.getLanguage();
     const settings = this.deps.getSettings();
@@ -457,7 +457,7 @@ export class CloudSyncManager {
         this.state.lastError = tr(
           lang,
           'Cloud sign-in expired — please sign in in your external browser and paste a fresh cURL / Cookie.',
-          '云端登录已过期，请在外部浏览器重新登录后粘贴最新 cURL / Cookie。'
+          '云端登录已过期，请在外部浏览器重新登录后粘贴最新 cURL / Cookie。',
         );
         this.emit();
       } else {
@@ -506,7 +506,7 @@ export class CloudSyncManager {
         error: tr(
           lang,
           'Please sign in in your external browser and paste cURL / Cookie first',
-          '请先在外部浏览器登录云端并粘贴 cURL / Cookie'
+          '请先在外部浏览器登录云端并粘贴 cURL / Cookie',
         ),
       };
     }
@@ -549,7 +549,9 @@ export class CloudSyncManager {
       for (const [id, { at, previous }] of pending) {
         const status = this.state.providers[id];
         if (!check.ok || status.remoteAt === undefined || status.remoteAt < at) {
-          status.lastError = check.error || tr(lang, 'Snapshot missing or older after upload', '回读时快照缺失或时间较早');
+          status.lastError =
+            check.error ||
+            tr(lang, 'Snapshot missing or older after upload', '回读时快照缺失或时间较早');
           errors.push(id + ': ' + status.lastError);
         } else if (status.remoteAt > at || previous >= at) {
           unchanged++;
@@ -561,7 +563,10 @@ export class CloudSyncManager {
     }
     return {
       ok: !errors.length && !this.state.pausedForAuth,
-      synced, unchanged, skipped, failed: errors.length,
+      synced,
+      unchanged,
+      skipped,
+      failed: errors.length,
       error: errors.length ? errors.join(' · ') : undefined,
     };
   }
@@ -571,10 +576,13 @@ export class CloudSyncManager {
   private queueReadback(): Promise<void> {
     if (!this.readback) {
       this.readback = (async () => {
-        await new Promise(resolve => setTimeout(resolve, 150));
+        await new Promise((resolve) => setTimeout(resolve, 150));
         this.readback = undefined;
-        if (!this.state.pausedForAuth && this.deps.vault.getCloudCookie() &&
-            this.now() >= this.transientCooldownUntilMs) {
+        if (
+          !this.state.pausedForAuth &&
+          this.deps.vault.getCloudCookie() &&
+          this.now() >= this.transientCooldownUntilMs
+        ) {
           await this.testConnection();
         }
       })();
@@ -585,7 +593,7 @@ export class CloudSyncManager {
   private async pushProviderSnapshot(
     provider: CloudSyncProviderId,
     snapshot: QuotaSnapshot,
-    force: boolean
+    force: boolean,
   ): Promise<'synced' | 'skipped' | 'failed'> {
     const providerState = this.state.providers[provider];
     if (providerState.inFlight) {
@@ -614,7 +622,8 @@ export class CloudSyncManager {
       payload = buildCloudQuotaPayload([snapshot], nowMs);
     } catch (err) {
       const field = err instanceof Error ? err.message : 'snapshot';
-      providerState.lastError = tr(this.deps.getLanguage(), 'Invalid snapshot', '快照无效') + ': ' + field;
+      providerState.lastError =
+        tr(this.deps.getLanguage(), 'Invalid snapshot', '快照无效') + ': ' + field;
       this.state.lastErrorCode = 'payload';
       this.state.lastError = provider + ': ' + providerState.lastError;
       this.emit();
@@ -641,7 +650,7 @@ export class CloudSyncManager {
     this.recomputeSyncingFlag();
     this.emit();
 
-    let outcome: 'synced' | 'skipped' | 'failed' = 'failed';
+    let outcome: 'synced' | 'failed';
     try {
       const exec = await this.executeAuthenticatedRequest({
         url: urlInfo.uploadUrl,
@@ -664,16 +673,13 @@ export class CloudSyncManager {
         this.lastPushedWallMs[provider] = finishedMs;
         this.state.lastSyncedAt = providerState.lastPushedAt;
         if (!this.state.pausedForAuth) this.markAuthConnected(exec.source);
-        this.deps.logger.info(
-          'cloud',
-          `Uploaded ${provider} (at=${at})`
-        );
+        this.deps.logger.info('cloud', `Uploaded ${provider} (at=${at})`);
         outcome = 'synced';
       } else if (exec.kind === 'auth') {
         providerState.lastError = tr(
           this.deps.getLanguage(),
           'Cloud sign-in expired',
-          '云端登录已过期'
+          '云端登录已过期',
         );
         this.handleAuthExpired();
         outcome = 'failed';
@@ -682,7 +688,7 @@ export class CloudSyncManager {
         providerState.lastError = tr(
           this.deps.getLanguage(),
           'Unexpected cloud response',
-          '云端返回格式异常'
+          '云端返回格式异常',
         );
         this.deps.logger.warn('cloud', `POST ${provider} returned 200 without ok:true`);
         outcome = 'failed';
@@ -713,7 +719,7 @@ export class CloudSyncManager {
   }
 
   private async executeAuthenticatedRequest(
-    req: CloudHttpRequest
+    req: CloudHttpRequest,
   ): Promise<
     | { kind: 'ok'; json: Record<string, unknown>; source: CloudAuthSource }
     | { kind: 'auth'; message: string }
@@ -783,7 +789,7 @@ export class CloudSyncManager {
     this.state.lastError = tr(
       lang,
       'Cloud sign-in expired — background sync paused. Sign in via external browser and paste a fresh cURL / Cookie.',
-      '云端登录已过期，后台推送已暂停，请在外部浏览器重新登录后粘贴最新 cURL / Cookie。'
+      '云端登录已过期，后台推送已暂停，请在外部浏览器重新登录后粘贴最新 cURL / Cookie。',
     );
     this.deps.logger.warn('cloud', 'Cloud Cookie expired; pausing background sync');
 
@@ -794,8 +800,8 @@ export class CloudSyncManager {
         tr(
           lang,
           'Background quota sync is paused. Click to open Settings and update credentials.',
-          '云端额度后台同步已暂停，点击打开「设置 → 云端同步」重新连接。'
-        )
+          '云端额度后台同步已暂停，点击打开「设置 → 云端同步」重新连接。',
+        ),
       );
     }
     this.emit();
@@ -803,7 +809,7 @@ export class CloudSyncManager {
 
   private handleNonAuthFailure(
     kind: 'forbidden' | 'clientError' | 'transient' | 'network',
-    rawMessage: string
+    rawMessage: string,
   ): void {
     const formatted = this.formatFailureMessage(kind, rawMessage);
     this.state.lastError = formatted;
@@ -828,7 +834,7 @@ export class CloudSyncManager {
 
   private formatFailureMessage(
     kind: 'forbidden' | 'clientError' | 'transient' | 'network',
-    rawMessage: string
+    rawMessage: string,
   ): string {
     const lang = this.deps.getLanguage();
     if (kind === 'clientError') {
@@ -844,21 +850,21 @@ export class CloudSyncManager {
       return tr(
         lang,
         'Cloud request rejected (HTTP 403) — check Origin, X-QuotaCheck and site access',
-        '云端拒绝请求（HTTP 403），请检查 Origin、X-QuotaCheck 和访问权限'
+        '云端拒绝请求（HTTP 403），请检查 Origin、X-QuotaCheck 和访问权限',
       );
     }
     if (kind === 'network') {
       return tr(
         lang,
         'Network error reaching cloud — will retry automatically',
-        '连接云端失败，请检查网络（稍后自动重试）'
+        '连接云端失败，请检查网络（稍后自动重试）',
       );
     }
     if (kind === 'transient') {
       return tr(
         lang,
         `Cloud service temporarily unavailable (${rawMessage}) — retrying later`,
-        `云端服务暂不可用（${rawMessage}），稍后自动重试`
+        `云端服务暂不可用（${rawMessage}），稍后自动重试`,
       );
     }
     return tr(lang, `Cloud rejected payload (${rawMessage})`, `云端拒绝数据格式（${rawMessage}）`);

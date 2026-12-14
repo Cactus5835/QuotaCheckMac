@@ -21,7 +21,10 @@ function getCtx(opts?: LocalEnvOptions) {
   };
 }
 
-export function findExecutable(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function findExecutable(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
   const hasExplicitEmptyPath = Object.prototype.hasOwnProperty.call(env, 'PATH') && env.PATH === '';
   if (hasExplicitEmptyPath) return undefined;
 
@@ -48,8 +51,7 @@ export function findExecutable(name: string, env: NodeJS.ProcessEnv = process.en
         ];
 
   const allDirs = Array.from(new Set([...dirs, ...extraDirs]));
-  const extensions =
-    process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  const extensions = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
 
   for (const dir of allDirs) {
     for (const ext of extensions) {
@@ -133,8 +135,7 @@ export function readLocalCodexCredential(opts?: LocalEnvOptions): LocalCodexCred
     const accessClaims = decodeJwtPayload(accessToken);
     const idAuth = idClaims?.['https://api.openai.com/auth'] as Record<string, unknown> | undefined;
     const accessAuth = accessClaims?.['https://api.openai.com/auth'] as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
 
     const email =
       (typeof idClaims?.email === 'string' ? idClaims.email : undefined) ??
@@ -200,8 +201,12 @@ function readClaudeConfigProfile(homeDir: string): {
     const oauth = root.oauthAccount as Record<string, unknown> | undefined;
     if (!oauth) return {};
     return {
-      email: typeof oauth.emailAddress === 'string' && oauth.emailAddress ? oauth.emailAddress : undefined,
-      accountUuid: typeof oauth.accountUuid === 'string' && oauth.accountUuid ? oauth.accountUuid : undefined,
+      email:
+        typeof oauth.emailAddress === 'string' && oauth.emailAddress
+          ? oauth.emailAddress
+          : undefined,
+      accountUuid:
+        typeof oauth.accountUuid === 'string' && oauth.accountUuid ? oauth.accountUuid : undefined,
       organizationUuid:
         typeof oauth.organizationUuid === 'string' && oauth.organizationUuid
           ? oauth.organizationUuid
@@ -217,7 +222,7 @@ function parseClaudeCredentialsJson(
   source: AuthSource,
   sourceDetail: string,
   profile: { email?: string; accountUuid?: string; organizationUuid?: string },
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): LocalClaudeCredential | undefined {
   try {
     const root = JSON.parse(raw) as Record<string, unknown>;
@@ -237,7 +242,9 @@ function parseClaudeCredentialsJson(
     }
 
     const email =
-      (typeof oauth.emailAddress === 'string' && oauth.emailAddress ? oauth.emailAddress : undefined) ??
+      (typeof oauth.emailAddress === 'string' && oauth.emailAddress
+        ? oauth.emailAddress
+        : undefined) ??
       (typeof oauth.email === 'string' && oauth.email ? oauth.email : undefined) ??
       profile.email;
 
@@ -263,7 +270,7 @@ function readClaudeDesktopCredential(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
   expectedProfile?: { accountUuid?: string; organizationUuid?: string; email?: string },
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): LocalClaudeCredential | undefined {
   let configPath: string;
   if (platform === 'darwin') {
@@ -322,7 +329,11 @@ function readClaudeDesktopCredential(
       if (expectedProfile?.accountUuid && acctUuid && acctUuid !== expectedProfile.accountUuid) {
         continue;
       }
-      if (expectedProfile?.organizationUuid && orgUuid && orgUuid !== expectedProfile.organizationUuid) {
+      if (
+        expectedProfile?.organizationUuid &&
+        orgUuid &&
+        orgUuid !== expectedProfile.organizationUuid
+      ) {
         continue;
       }
 
@@ -360,7 +371,7 @@ function readClaudeDesktopCredential(
 }
 
 export function readLocalClaudeCredential(
-  opts?: LocalEnvOptions & { allowKeychain?: boolean; nowMs?: number }
+  opts?: LocalEnvOptions & { allowKeychain?: boolean; nowMs?: number },
 ): LocalClaudeCredential | undefined {
   const { homeDir, env, platform } = getCtx(opts);
   const nowMs = opts?.nowMs ?? Date.now();
@@ -372,7 +383,13 @@ export function readLocalClaudeCredential(
   if (fs.existsSync(credFile)) {
     try {
       const raw = fs.readFileSync(credFile, 'utf8');
-      cliCred = parseClaudeCredentialsJson(raw, 'local-file', '~/.claude/.credentials.json', profile, nowMs);
+      cliCred = parseClaudeCredentialsJson(
+        raw,
+        'local-file',
+        '~/.claude/.credentials.json',
+        profile,
+        nowMs,
+      );
     } catch {
       // ignore
     }
@@ -384,7 +401,7 @@ export function readLocalClaudeCredential(
       const out = execFileSync(
         '/usr/bin/security',
         ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
-        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
       ).trim();
       if (out) {
         cliCred = parseClaudeCredentialsJson(
@@ -392,7 +409,7 @@ export function readLocalClaudeCredential(
           'local-keychain',
           'macOS Keychain (Claude Code)',
           profile,
-          nowMs
+          nowMs,
         );
       }
     } catch {
@@ -412,7 +429,7 @@ export function readLocalClaudeCredential(
       platform,
       env,
       cliCred ? profile : undefined,
-      nowMs
+      nowMs,
     );
     if (desktopCred) {
       return desktopCred;
@@ -436,11 +453,13 @@ export interface LocalAntigravityStatus {
   sourceDetail?: string;
 }
 
-function parseAntigravityTokenBlob(raw: string): {
-  email?: string;
-  signature: string;
-  expiredWithoutRefresh: boolean;
-} | undefined {
+function parseAntigravityTokenBlob(raw: string):
+  | {
+      email?: string;
+      signature: string;
+      expiredWithoutRefresh: boolean;
+    }
+  | undefined {
   let decoded = raw.trim();
   if (decoded.startsWith('go-keyring-base64:')) {
     try {
@@ -494,7 +513,7 @@ function parseAntigravityTokenBlob(raw: string): {
 }
 
 export function detectLocalAntigravity(
-  opts?: LocalEnvOptions & { allowKeychain?: boolean }
+  opts?: LocalEnvOptions & { allowKeychain?: boolean },
 ): LocalAntigravityStatus {
   const { homeDir, env, platform } = getCtx(opts);
   const cliPath = findExecutable('agy', env);
@@ -505,7 +524,7 @@ export function detectLocalAntigravity(
       const out = execFileSync(
         '/usr/bin/security',
         ['find-generic-password', '-s', 'gemini', '-a', 'antigravity', '-w'],
-        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
       ).trim();
       if (out) {
         const parsed = parseAntigravityTokenBlob(out);
@@ -585,7 +604,7 @@ export function getCursorStateDbPath(opts?: LocalEnvOptions): string {
       'Cursor',
       'User',
       'globalStorage',
-      'state.vscdb'
+      'state.vscdb',
     );
   }
   if (platform === 'win32') {
@@ -599,7 +618,7 @@ export function parseCursorAccessToken(
   accessToken: string,
   source: AuthSource,
   sourceDetail: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): LocalCursorCredential | undefined {
   const trimmed = accessToken.trim();
   const payload = decodeJwtPayload(trimmed);
@@ -622,12 +641,18 @@ export function parseCursorAccessToken(
   };
 }
 
-async function readSqliteKeyValueReadOnly(dbPath: string, key: string): Promise<string | undefined> {
+async function readSqliteKeyValueReadOnly(
+  dbPath: string,
+  key: string,
+): Promise<string | undefined> {
   // 1. Try Node built-in `node:sqlite` (available in Node 22.5+ / Electron 35+)
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const sqliteMod = require('node:sqlite') as {
-      DatabaseSync: new (p: string, opts?: { readOnly?: boolean }) => {
+      DatabaseSync: new (
+        p: string,
+        opts?: { readOnly?: boolean },
+      ) => {
         prepare: (sql: string) => { get: (...args: unknown[]) => { value?: string } | undefined };
         close: () => void;
       };
@@ -647,8 +672,12 @@ async function readSqliteKeyValueReadOnly(dbPath: string, key: string): Promise<
   try {
     const out = execFileSync(
       'sqlite3',
-      ['-readonly', dbPath, `SELECT value FROM ItemTable WHERE key = '${key.replace(/'/g, "''")}' LIMIT 1;`],
-      { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }
+      [
+        '-readonly',
+        dbPath,
+        `SELECT value FROM ItemTable WHERE key = '${key.replace(/'/g, "''")}' LIMIT 1;`,
+      ],
+      { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] },
     ).trim();
     if (out) return out;
   } catch {
@@ -680,7 +709,7 @@ async function readSqliteKeyValueReadOnly(dbPath: string, key: string): Promise<
 }
 
 export async function readLocalCursorCredential(
-  opts?: LocalEnvOptions & { allowKeychain?: boolean; nowMs?: number }
+  opts?: LocalEnvOptions & { allowKeychain?: boolean; nowMs?: number },
 ): Promise<LocalCursorCredential | undefined> {
   const dbPath = getCursorStateDbPath(opts);
   if (!fs.existsSync(dbPath)) return undefined;
@@ -745,7 +774,7 @@ function getOpenCodeAuthPath(homeDir: string, env: NodeJS.ProcessEnv): string {
 }
 
 export function readLocalCommandCodeCredential(
-  opts?: LocalEnvOptions
+  opts?: LocalEnvOptions,
 ): LocalCommandCodeCredential | undefined {
   const { homeDir, env } = getCtx(opts);
   const cliPath = findExecutable('cmd', env);
@@ -756,10 +785,20 @@ export function readLocalCommandCodeCredential(
     try {
       const json = JSON.parse(fs.readFileSync(ccAuthPath, 'utf8')) as Record<string, unknown>;
       const token = sanitizeApiKey(
-        json.apiKey ?? json.api_key ?? json.access_token ?? json.accessToken ?? json.token ?? json.key
+        json.apiKey ??
+          json.api_key ??
+          json.access_token ??
+          json.accessToken ??
+          json.token ??
+          json.key,
       );
       if (token) {
-        return { apiKey: token, cliPath, source: 'local-file', sourceDetail: '~/.commandcode/auth.json' };
+        return {
+          apiKey: token,
+          cliPath,
+          source: 'local-file',
+          sourceDetail: '~/.commandcode/auth.json',
+        };
       }
     } catch {
       // continue
@@ -809,7 +848,7 @@ export interface LocalOpenCodeGoCredential {
 }
 
 export function readLocalOpenCodeGoCredential(
-  opts?: LocalEnvOptions
+  opts?: LocalEnvOptions,
 ): LocalOpenCodeGoCredential | undefined {
   const { homeDir, env } = getCtx(opts);
 
@@ -820,7 +859,9 @@ export function readLocalOpenCodeGoCredential(
   }
 
   // 2. ~/.pi/agent/auth.json
-  const piKey = readJsonProviderKey(path.join(homeDir, '.pi', 'agent', 'auth.json'), ['opencode-go']);
+  const piKey = readJsonProviderKey(path.join(homeDir, '.pi', 'agent', 'auth.json'), [
+    'opencode-go',
+  ]);
   if (piKey) {
     return { apiKey: piKey, source: 'local-file', sourceDetail: 'Pi auth.json' };
   }
@@ -869,7 +910,9 @@ function parseGhHostsYaml(content: string): { token?: string; user?: string } {
   return { token, user };
 }
 
-export function readLocalCopilotCredential(opts?: LocalEnvOptions): LocalCopilotCredential | undefined {
+export function readLocalCopilotCredential(
+  opts?: LocalEnvOptions,
+): LocalCopilotCredential | undefined {
   const { homeDir, env, platform } = getCtx(opts);
   const ghCliPath = findExecutable('gh', env);
 
@@ -887,7 +930,13 @@ export function readLocalCopilotCredential(opts?: LocalEnvOptions): LocalCopilot
   // 2. gh hosts.yml
   const hostsPaths =
     platform === 'win32'
-      ? [path.join(env.APPDATA || path.join(homeDir, 'AppData', 'Roaming'), 'GitHub CLI', 'hosts.yml')]
+      ? [
+          path.join(
+            env.APPDATA || path.join(homeDir, 'AppData', 'Roaming'),
+            'GitHub CLI',
+            'hosts.yml',
+          ),
+        ]
       : [
           path.join(env.XDG_CONFIG_HOME || path.join(homeDir, '.config'), 'gh', 'hosts.yml'),
           path.join(homeDir, '.config', 'gh', 'hosts.yml'),

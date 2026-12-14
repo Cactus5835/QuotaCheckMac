@@ -58,7 +58,7 @@ export interface HeaderStatusSummary {
 export function computeHeaderStatus(
   settings: AppSettings,
   providers: Record<ProviderId, ProviderRuntimeState>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): HeaderStatusSummary {
   const activeStates = settings.serviceOrder
     .filter((id) => settings.providers[id]?.enabled)
@@ -119,14 +119,14 @@ export function getWeeklyLimit(snapshot: QuotaSnapshot): QuotaLimit | undefined 
     return snapshot.primaryLimit;
   }
   const candidates = [snapshot.primaryLimit, snapshot.secondaryLimit].filter(
-    (item): item is QuotaLimit => Boolean(item)
+    (item): item is QuotaLimit => Boolean(item),
   );
   return candidates.find((item) => item.kind === 'weekly') ?? snapshot.secondaryLimit;
 }
 
 export function selectMenuBarLimits(
   snapshot: QuotaSnapshot,
-  choice: MenuBarWindowChoice
+  choice: MenuBarWindowChoice,
 ): QuotaLimit[] {
   if (snapshot.provider === 'cursor') {
     return snapshot.primaryLimit ? [snapshot.primaryLimit] : [];
@@ -149,7 +149,7 @@ export function selectMenuBarLimits(
 
 export function formatMenuBarPercent(
   snapshot: QuotaSnapshot | undefined,
-  choice: MenuBarWindowChoice
+  choice: MenuBarWindowChoice,
 ): string {
   if (!snapshot) return '--';
   if (snapshot.isUnlimited) return '∞';

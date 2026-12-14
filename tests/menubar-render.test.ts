@@ -54,7 +54,7 @@ describe('macOS Status Bar Badge SVG & Window Selection', () => {
     const both = buildMenuBarBadgeSvg(
       ['codex', 'cursor'],
       { codex: codexSnap, cursor: cursorSnap },
-      'both'
+      'both',
     );
     expect(both.segments).toEqual([
       { provider: 'codex', text: '42%/85%' },
@@ -127,7 +127,7 @@ describe('macOS Status Bar Badge SVG & Window Selection', () => {
       ['codex', 'antigravity', 'commandCode'],
       threeSnaps,
       'both',
-      measured
+      measured,
     );
     expect(badge.segments.map((s) => s.text)).toEqual(['83%/51%', '67%/92%', '100%/0%']);
     // 3 icons (45) + 3 icon-text gaps (12) + 2 segment gaps (22) + measured texts (64+64+66) + 2 horizontal pads (8) = 281
@@ -138,7 +138,7 @@ describe('macOS Status Bar Badge SVG & Window Selection', () => {
     const fallbackBadge = buildMenuBarBadgeSvg(
       ['codex', 'antigravity', 'commandCode'],
       threeSnaps,
-      'both'
+      'both',
     );
     expect(fallbackBadge.width).toBeGreaterThanOrEqual(268);
   });

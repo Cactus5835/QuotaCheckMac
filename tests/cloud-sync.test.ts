@@ -52,7 +52,7 @@ interface RecordedRequest {
 function createFakeTransport(opts: {
   onCookie?: (
     req: CloudHttpRequest,
-    cookie: string
+    cookie: string,
   ) => Promise<CloudHttpResponse> | CloudHttpResponse;
 }): {
   transport: CloudTransport;
@@ -79,7 +79,9 @@ describe('Cloud Sync payload mapping, URL validation & external-browser credenti
       expect(okDefault.baseUrl).toBe(DEFAULT_CLOUD_BASE_URL);
       expect(okDefault.origin).toBe(DEFAULT_CLOUD_BASE_URL);
       expect(okDefault.apiUrl).toBe(`${DEFAULT_CLOUD_BASE_URL}/api/quota`);
-      expect(okDefault.loginUrl).toBe(`${DEFAULT_CLOUD_BASE_URL}/signin-with-chatgpt?return_to=%2F`);
+      expect(okDefault.loginUrl).toBe(
+        `${DEFAULT_CLOUD_BASE_URL}/signin-with-chatgpt?return_to=%2F`,
+      );
     }
 
     const okLocal = normalizeCloudBaseUrl('http://127.0.0.1:8787/');
@@ -215,12 +217,13 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
           },
         },
       },
-      nowMs
+      nowMs,
     );
 
     const [snap] = buildCloudQuotaPayload([snapshot], nowMs).snapshots;
     expect(snap.primaryLimit?.window).toMatchObject({
-      remainingPercent: 65, resetsAt: new Date(1_797_166_800_000).toISOString(),
+      remainingPercent: 65,
+      resetsAt: new Date(1_797_166_800_000).toISOString(),
     });
     expect(snap.secondaryLimit?.window.remainingPercent).toBe(42);
     expect(snap).not.toHaveProperty('planType');
@@ -257,13 +260,19 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
           },
         },
       },
-      nowMs
+      nowMs,
     );
 
     expect(snap).toBeDefined();
     const [item] = buildCloudQuotaPayload([snap!], nowMs).snapshots;
     const limits = [item.primaryLimit, item.secondaryLimit, ...item.auxiliaryLimits];
-    expect(limits.map(l => l?.window.remainingPercent).sort()).toEqual([10, 30, expect.closeTo(55), 65, 80]);
+    expect(limits.map((l) => l?.window.remainingPercent).sort()).toEqual([
+      10,
+      30,
+      expect.closeTo(55),
+      65,
+      80,
+    ]);
   });
 
   it('preserves Command Code monthly quotas', () => {
@@ -277,11 +286,11 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
         credits: { monthlyCredits: 59.5 },
       },
       { data: { planId: 'goat', currentPeriodEnd: 1_798_761_600 } },
-      nowMs
+      nowMs,
     );
 
     const [snap] = buildCloudQuotaPayload([snapshot], nowMs).snapshots;
-    expect(snap.auxiliaryLimits.some(l => l.kind === 'monthly')).toBe(true);
+    expect(snap.auxiliaryLimits.some((l) => l.kind === 'monthly')).toBe(true);
   });
 
   it('handles Copilot count, billing fallback and unlimited plans', () => {
@@ -294,18 +303,20 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
           premium_interactions: { remaining: 180, entitlement: 300, percent_remaining: 60 },
         },
       },
-      nowMs
+      nowMs,
     );
 
     const [item] = buildCloudQuotaPayload([snapshot!], nowMs).snapshots;
-    expect(item.primaryLimit?.window).toMatchObject({ remainingPercent: 60, count: 180, total: 300 });
+    expect(item.primaryLimit?.window).toMatchObject({
+      remainingPercent: 60,
+      count: 180,
+      total: 300,
+    });
     const billingSnap = parseCopilotBillingCredits(
       {
-        usageItems: [
-          { product: 'GitHub Copilot', unitType: 'ai-credits', grossQuantity: 42.25 },
-        ],
+        usageItems: [{ product: 'GitHub Copilot', unitType: 'ai-credits', grossQuantity: 42.25 }],
       },
-      nowMs
+      nowMs,
     );
     const [billing] = buildCloudQuotaPayload([billingSnap!], nowMs).snapshots;
     expect(billing.primaryLimit?.window.usedCount).toBe(42.25);
@@ -317,7 +328,7 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
           premium_interactions: { unlimited: true },
         },
       },
-      nowMs
+      nowMs,
     );
     expect(buildCloudQuotaPayload([unlimitedSnap!], nowMs).snapshots[0].isUnlimited).toBe(true);
   });
@@ -325,19 +336,42 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
   it('whitelists fields across all seven providers', () => {
     const fetchedAt = new Date().toISOString();
     const limit = {
-      kind: 'modelWeekly' as const, id: 'private', displayName: 'M', isActive: false,
+      kind: 'modelWeekly' as const,
+      id: 'private',
+      displayName: 'M',
+      isActive: false,
       window: { remainingPercent: 0, usedPercent: 100, usedCount: 3.5, token: 'secret' },
     };
-    const inputs = CLOUD_SYNC_PROVIDERS.map(provider => ({
-      provider, fetchedAt, accountKey: 'secret', cookie: 'secret', planType: 'private',
-      auxiliaryLimits: [], modelLimits: [limit],
+    const inputs = CLOUD_SYNC_PROVIDERS.map((provider) => ({
+      provider,
+      fetchedAt,
+      accountKey: 'secret',
+      cookie: 'secret',
+      planType: 'private',
+      auxiliaryLimits: [],
+      modelLimits: [limit],
     }));
     expect(JSON.parse(JSON.stringify(buildCloudQuotaPayload(inputs)))).toEqual({
-      snapshots: ['codex','antigravity','commandCode','copilot','claude','cursor','opencodeGo'].map(provider => ({
-        provider, fetchedAt, auxiliaryLimits: [], modelLimits: [{
-          kind: 'modelWeekly', displayName: 'M', isActive: false,
-          window: { remainingPercent: 0, usedCount: 3.5 },
-        }],
+      snapshots: [
+        'codex',
+        'antigravity',
+        'commandCode',
+        'copilot',
+        'claude',
+        'cursor',
+        'opencodeGo',
+      ].map((provider) => ({
+        provider,
+        fetchedAt,
+        auxiliaryLimits: [],
+        modelLimits: [
+          {
+            kind: 'modelWeekly',
+            displayName: 'M',
+            isActive: false,
+            window: { remainingPercent: 0, usedCount: 3.5 },
+          },
+        ],
       })),
     });
   });
@@ -345,7 +379,10 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
   it('rejects invalid timestamps, batches, counts, percentages and oversized payloads', () => {
     const now = Date.now();
     const snap: QuotaSnapshot = {
-      provider: 'cursor', fetchedAt: new Date(now).toISOString(), auxiliaryLimits: [], modelLimits: [],
+      provider: 'cursor',
+      fetchedAt: new Date(now).toISOString(),
+      auxiliaryLimits: [],
+      modelLimits: [],
     };
     expect(() => buildCloudQuotaPayload([])).toThrow(/snapshots/);
     expect(() => buildCloudQuotaPayload([snap])).toThrow(/limits/);
@@ -354,17 +391,36 @@ $session.Cookies.Add((New-Object System.Net.Cookie("_puid", "ps456", "/", "chatg
     for (const fetchedAt of ['bad', new Date(now + 60001).toISOString(), '1999-01-01']) {
       expect(() => buildCloudQuotaPayload([{ ...snap, fetchedAt }], now)).toThrow(/fetchedAt/);
     }
-    const limit = { id: '', kind: 'weekly' as const, displayName: '界'.repeat(128),
-      window: { remainingPercent: 100, usedPercent: 0 } };
-    for (const invalid of [{ count: -1 }, { total: 1e13 }, { remainingPercent: 101 }, { resetsAt: 'bad' }]) {
-      expect(() => buildCloudQuotaPayload([{ ...snap, modelLimits: [
-        { ...limit, window: { ...limit.window, ...invalid } },
-      ] }])).toThrow();
+    const limit = {
+      id: '',
+      kind: 'weekly' as const,
+      displayName: '界'.repeat(128),
+      window: { remainingPercent: 100, usedPercent: 0 },
+    };
+    for (const invalid of [
+      { count: -1 },
+      { total: 1e13 },
+      { remainingPercent: 101 },
+      { resetsAt: 'bad' },
+    ]) {
+      expect(() =>
+        buildCloudQuotaPayload([
+          { ...snap, modelLimits: [{ ...limit, window: { ...limit.window, ...invalid } }] },
+        ]),
+      ).toThrow();
     }
-    expect(() => buildCloudQuotaPayload([{ ...snap, modelLimits: Array(65).fill(limit) }])).toThrow(/64/);
-    expect(() => buildCloudQuotaPayload(CLOUD_SYNC_PROVIDERS.map(provider => ({
-      ...snap, provider, modelLimits: Array(64).fill(limit),
-    })))).toThrow(/128 KiB/);
+    expect(() => buildCloudQuotaPayload([{ ...snap, modelLimits: Array(65).fill(limit) }])).toThrow(
+      /64/,
+    );
+    expect(() =>
+      buildCloudQuotaPayload(
+        CLOUD_SYNC_PROVIDERS.map((provider) => ({
+          ...snap,
+          provider,
+          modelLimits: Array(64).fill(limit),
+        })),
+      ),
+    ).toThrow(/128 KiB/);
   });
 });
 
@@ -434,8 +490,13 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
     expect(posts1[0].req.origin).toBe(DEFAULT_CLOUD_BASE_URL);
     expect(posts1[0].cookie).toBe('session_token=live123');
     expect(JSON.parse(posts1[0].req.body!)).toMatchObject({
-      snapshots: [{ provider: 'codex', fetchedAt: new Date(nowMs).toISOString(),
-        primaryLimit: { window: { remainingPercent: 80 } } }],
+      snapshots: [
+        {
+          provider: 'codex',
+          fetchedAt: new Date(nowMs).toISOString(),
+          primaryLimit: { window: { remainingPercent: 80 } },
+        },
+      ],
     });
     expect(posts1[0].req.url).toBe(DEFAULT_CLOUD_BASE_URL + '/api/quota/mac');
 
@@ -482,7 +543,18 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
           return {
             status: 200,
             bodyText: JSON.stringify({
-              records: [{ provider: 'codex', at: 1_797_148_000_000, data: { unlimited: false, rows: [{ label: '5H', kind: 'fiveHour', active: true, reset: null, remaining: 90 }] } }],
+              records: [
+                {
+                  provider: 'codex',
+                  at: 1_797_148_000_000,
+                  data: {
+                    unlimited: false,
+                    rows: [
+                      { label: '5H', kind: 'fiveHour', active: true, reset: null, remaining: 90 },
+                    ],
+                  },
+                },
+              ],
             }),
             headers: {},
           };
@@ -507,7 +579,7 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
         setLaunchAtLogin: () => {},
         onStateBroadcast: () => {},
       },
-      transport
+      transport,
     );
 
     expect(controller.settingsStore.get().cloudSync.enabled).toBe(false);
@@ -524,12 +596,15 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
 
     // Pasting Copy as cURL saves encrypted Cookie, verifies via GET, and auto-enables Cloud Sync
     const saveRes = await controller.saveCloudCookie(
-      `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -b '__Secure-next-auth.session-token=secret123; _puid=7'`
+      `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -b '__Secure-next-auth.session-token=secret123; _puid=7'`,
     );
     expect(saveRes).toEqual({ ok: true, verified: true });
     expect(controller.settingsStore.get().cloudSync.enabled).toBe(true);
     expect(controller.cloudSync.getState().authStatus).toBe('connected');
-    expect(controller.cloudSync.getState().providers.codex.remoteData).toEqual({ unlimited: false, rows: [{ label: '5H', kind: 'fiveHour', active: true, reset: null, remaining: 90 }] });
+    expect(controller.cloudSync.getState().providers.codex.remoteData).toEqual({
+      unlimited: false,
+      rows: [{ label: '5H', kind: 'fiveHour', active: true, reset: null, remaining: 90 }],
+    });
     expect(requests.some((r) => r.req.method === 'GET')).toBe(true);
 
     controller.shutdown();
@@ -596,7 +671,7 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
     // User pastes fresh cURL from external browser -> resumes cleanly!
     expireMode = 'ok';
     const saved = await mgr.saveManualCookie(
-      `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -b 'session_token=fresh999'`
+      `curl '${DEFAULT_CLOUD_BASE_URL}/api/quota' -b 'session_token=fresh999'`,
     );
     expect(saved).toEqual({ ok: true, verified: true });
     expect(mgr.getState().authStatus).toBe('connected');
@@ -687,14 +762,26 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
     const records = [
       { provider: 'codex', at: nowMs, data: { unlimited: false, rows: [row] } },
       { provider: 'cursor', at: nowMs + 1, data: { unlimited: true, rows: [] } },
-      { provider: 'copilot', at: nowMs, data: { unlimited: false, rows: [
-        { ...row, remaining: null, used: 3 }, { ...row, remaining: 0 },
-      ] } },
+      {
+        provider: 'copilot',
+        at: nowMs,
+        data: {
+          unlimited: false,
+          rows: [
+            { ...row, remaining: null, used: 3 },
+            { ...row, remaining: 0 },
+          ],
+        },
+      },
     ];
     const { transport, requests } = createFakeTransport({
       onCookie: (req) => {
         if (req.method === 'GET') {
-          return { status: 200, bodyText: JSON.stringify({ records, archive: [records[1]] }), headers: {} };
+          return {
+            status: 200,
+            bodyText: JSON.stringify({ records, archive: [records[1]] }),
+            headers: {},
+          };
         }
         if (JSON.parse(req.body!).snapshots[0].provider === 'antigravity') {
           return { status: 405, bodyText: '{}', headers: {} };
@@ -720,10 +807,17 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
     });
 
     expect(await mgr.syncNow()).toMatchObject({
-      synced: 1, unchanged: 1, failed: 1, skipped: 2, error: expect.stringContaining('405'),
+      synced: 1,
+      unchanged: 1,
+      failed: 1,
+      skipped: 2,
+      error: expect.stringContaining('405'),
     });
-    expect(requests.map(r => r.req.method)).toEqual(['POST','POST','POST','GET']);
-    expect(mgr.getState().providers.copilot.remoteData?.rows.map(r => r.remaining)).toEqual([null, 0]);
+    expect(requests.map((r) => r.req.method)).toEqual(['POST', 'POST', 'POST', 'GET']);
+    expect(mgr.getState().providers.copilot.remoteData?.rows.map((r) => r.remaining)).toEqual([
+      null,
+      0,
+    ]);
     expect(await mgr.syncNow('codex')).toMatchObject({ unchanged: 1, synced: 0 });
     requests.length = 0;
     nowMs += 10000;
@@ -731,7 +825,7 @@ describe('CloudSyncManager protocol, deduplication, external-browser connect, ex
       mgr.onProviderSnapshotUpdated('codex', makeCodexSnap(50, nowMs)),
       mgr.onProviderSnapshotUpdated('cursor', { ...makeCodexSnap(50, nowMs), provider: 'cursor' }),
     ]);
-    expect(requests.map(r => r.req.method)).toEqual(['POST','POST','GET']);
+    expect(requests.map((r) => r.req.method)).toEqual(['POST', 'POST', 'GET']);
   });
 });
 
@@ -752,7 +846,7 @@ describe('Cloud Cookie vault, settings migration & diagnostic redaction', () => 
     expect(vault.getCloudCookie()).toBeUndefined();
 
     const redacted = redactSensitiveText(
-      'Cookie: __Secure-next-auth.session-token=supersecret999; _puid=puid123'
+      'Cookie: __Secure-next-auth.session-token=supersecret999; _puid=puid123',
     );
     expect(redacted).not.toContain('supersecret999');
     expect(redacted).not.toContain('puid123');
@@ -763,7 +857,7 @@ describe('Cloud Cookie vault, settings migration & diagnostic redaction', () => 
     fs.writeFileSync(
       path.join(dir, 'settings.json'),
       JSON.stringify({ version: 1, refreshIntervalMinutes: 3 }),
-      'utf8'
+      'utf8',
     );
     const store = new SettingsStore(dir);
     const loaded = store.get();
@@ -775,7 +869,9 @@ describe('Cloud Cookie vault, settings migration & diagnostic redaction', () => 
       antigravity: true,
       commandCode: true,
       copilot: true,
-      claude: false, cursor: false, opencodeGo: false,
+      claude: false,
+      cursor: false,
+      opencodeGo: false,
     });
   });
 
@@ -787,7 +883,12 @@ describe('Cloud Cookie vault, settings migration & diagnostic redaction', () => 
     const retained = { refreshIntervalMinutes: 5, cloudSync: { providers } };
     fs.writeFileSync(file, JSON.stringify(retained));
     const settings = new SettingsStore(dir).get();
-    expect(settings.cloudSync.providers).toEqual({ ...providers, claude: false, cursor: false, opencodeGo: false });
+    expect(settings.cloudSync.providers).toEqual({
+      ...providers,
+      claude: false,
+      cursor: false,
+      opencodeGo: false,
+    });
     expect(settings.refreshIntervalMinutes).toBe(5);
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(retained);
     expect(new OAuthVaultStore(dir).getCloudCookie()?.cookie).toBe('session_token=test123');

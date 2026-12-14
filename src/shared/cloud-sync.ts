@@ -9,8 +9,7 @@ import type {
   QuotaSnapshot,
 } from './types';
 
-export const DEFAULT_CLOUD_BASE_URL =
-  'https://ai-reset-watch-7m3q.classy-birch-7211.chatgpt.site';
+export const DEFAULT_CLOUD_BASE_URL = 'https://ai-reset-watch-7m3q.classy-birch-7211.chatgpt.site';
 
 export const CLOUD_SYNC_PROVIDERS: CloudSyncProviderId[] = [
   'codex',
@@ -25,7 +24,7 @@ export const CLOUD_SYNC_PROVIDERS: CloudSyncProviderId[] = [
 export const MAX_CLOUD_PAYLOAD_BYTES = 128 * 1024;
 
 export function isCloudSyncProvider(provider: unknown): provider is CloudSyncProviderId {
-  return CLOUD_SYNC_PROVIDERS.some(id => id === provider);
+  return CLOUD_SYNC_PROVIDERS.some((id) => id === provider);
 }
 
 export function createDefaultCloudSyncSettings(): CloudSyncSettings {
@@ -46,7 +45,14 @@ export function createDefaultCloudSyncSettings(): CloudSyncSettings {
 }
 
 export type NormalizedCloudUrlResult =
-  | { ok: true; baseUrl: string; origin: string; apiUrl: string; uploadUrl: string; loginUrl: string }
+  | {
+      ok: true;
+      baseUrl: string;
+      origin: string;
+      apiUrl: string;
+      uploadUrl: string;
+      loginUrl: string;
+    }
   | { ok: false; error: string };
 
 export function normalizeCloudBaseUrl(raw: string): NormalizedCloudUrlResult {
@@ -106,7 +112,8 @@ function checkDate(value: string, field: string): number {
 function cloudLimit(limit: QuotaLimit): CloudLimit {
   if (!limit?.window || !kinds.includes(limit.kind)) throw new Error('kind / window');
   const { kind, displayName, isActive } = limit;
-  if (typeof displayName !== 'string' || displayName.length > 128) throw new Error('displayName (≤128)');
+  if (typeof displayName !== 'string' || displayName.length > 128)
+    throw new Error('displayName (≤128)');
   if (isActive !== undefined && typeof isActive !== 'boolean') throw new Error('isActive');
   const { remainingPercent, resetsAt, count, total, usedCount } = limit.window;
   if (!validNumber(remainingPercent, 100)) throw new Error('remainingPercent (0–100)');
@@ -114,29 +121,48 @@ function cloudLimit(limit: QuotaLimit): CloudLimit {
   for (const [key, value] of Object.entries({ count, total, usedCount })) {
     if (value != null && !validNumber(value)) throw new Error(key + ' (0–10¹²)');
   }
-  return { kind, displayName, isActive, window: { remainingPercent, resetsAt, count, total, usedCount } };
+  return {
+    kind,
+    displayName,
+    isActive,
+    window: { remainingPercent, resetsAt, count, total, usedCount },
+  };
 }
 
 export function buildCloudQuotaPayload(
   inputs: QuotaSnapshot[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): CloudQuotaPostPayload {
   if (!inputs.length || inputs.length > 7) throw new Error('snapshots (1–7)');
   const seen = new Set<CloudSyncProviderId>();
-  const snapshots = inputs.map(input => {
-    const { provider, fetchedAt, primaryLimit, secondaryLimit, auxiliaryLimits, modelLimits, isUnlimited } = input;
+  const snapshots = inputs.map((input) => {
+    const {
+      provider,
+      fetchedAt,
+      primaryLimit,
+      secondaryLimit,
+      auxiliaryLimits,
+      modelLimits,
+      isUnlimited,
+    } = input;
     if (!isCloudSyncProvider(provider) || seen.has(provider)) throw new Error('provider');
     seen.add(provider);
     if (checkDate(fetchedAt, 'fetchedAt') > nowMs + 60_000) throw new Error('fetchedAt (> +60s)');
-    if (isUnlimited !== undefined && typeof isUnlimited !== 'boolean') throw new Error('isUnlimited');
+    if (isUnlimited !== undefined && typeof isUnlimited !== 'boolean')
+      throw new Error('isUnlimited');
     if (!Array.isArray(auxiliaryLimits) || !Array.isArray(modelLimits)) {
       throw new Error('auxiliaryLimits / modelLimits');
     }
-    const size = Number(primaryLimit != null) + Number(secondaryLimit != null)
-      + auxiliaryLimits.length + modelLimits.length;
+    const size =
+      Number(primaryLimit != null) +
+      Number(secondaryLimit != null) +
+      auxiliaryLimits.length +
+      modelLimits.length;
     if (size > 64 || (!size && !isUnlimited)) throw new Error('limits (1–64)');
     return {
-      provider, fetchedAt, isUnlimited,
+      provider,
+      fetchedAt,
+      isUnlimited,
       primaryLimit: primaryLimit == null ? undefined : cloudLimit(primaryLimit),
       secondaryLimit: secondaryLimit == null ? undefined : cloudLimit(secondaryLimit),
       auxiliaryLimits: Array.from(auxiliaryLimits, cloudLimit),
@@ -159,13 +185,19 @@ export function isCloudRecord(value: unknown): value is CloudQuotaRecord {
   if (!isCloudSyncProvider(rec?.provider) || !validMs(rec.at)) return false;
   const data = rec.data;
   if (typeof data?.unlimited !== 'boolean' || !Array.isArray(data.rows)) return false;
-  return (data.unlimited || data.rows.length > 0) && data.rows.length <= 64 &&
-    data.rows.every(row =>
-      typeof row?.label === 'string' && kinds.includes(row.kind) &&
-      typeof row.active === 'boolean' && (row.reset === null || validMs(row.reset)) &&
-      (row.remaining === null || validNumber(row.remaining, 100)) &&
-      [row.count, row.total, row.used].every(n => n == null || validNumber(n))
-    );
+  return (
+    (data.unlimited || data.rows.length > 0) &&
+    data.rows.length <= 64 &&
+    data.rows.every(
+      (row) =>
+        typeof row?.label === 'string' &&
+        kinds.includes(row.kind) &&
+        typeof row.active === 'boolean' &&
+        (row.reset === null || validMs(row.reset)) &&
+        (row.remaining === null || validNumber(row.remaining, 100)) &&
+        [row.count, row.total, row.used].every((n) => n == null || validNumber(n)),
+    )
+  );
 }
 
 export type CloudCredentialInputFormat = 'curl' | 'fetch' | 'headers' | 'cookie';
@@ -197,7 +229,7 @@ function extractOriginFromText(text: string): string | undefined {
 function finalizeCookieValue(
   rawCookie: string,
   format: CloudCredentialInputFormat,
-  detectedOrigin?: string
+  detectedOrigin?: string,
 ): ParsedCloudCredential {
   let value = rawCookie.trim();
   value = value.replace(/^cookie\s*:\s*/i, '').trim();
@@ -243,9 +275,7 @@ function finalizeCookieValue(
 
 function tokenizeShellCommand(command: string): string[] {
   // Handle Windows cmd caret escaping (`^"` / `^&` / `^^`) and line continuations (`\` or `^`)
-  let normalized = command
-    .replace(/\\\r?\n/g, ' ')
-    .replace(/\^\r?\n/g, ' ');
+  let normalized = command.replace(/\\\r?\n/g, ' ').replace(/\^\r?\n/g, ' ');
 
   if (/\^"/.test(normalized)) {
     // Copy as cURL (cmd) style
@@ -391,14 +421,15 @@ function parseFromCurl(raw: string): ParsedCloudCredential {
     };
   }
 
-  return finalizeCookieValue(cookies.join('; '), 'curl', detectedOrigin ?? extractOriginFromText(raw));
+  return finalizeCookieValue(
+    cookies.join('; '),
+    'curl',
+    detectedOrigin ?? extractOriginFromText(raw),
+  );
 }
 
 function unescapeJsString(raw: string): string {
-  return raw
-    .replace(/\\"/g, '"')
-    .replace(/\\'/g, "'")
-    .replace(/\\\\/g, '\\');
+  return raw.replace(/\\"/g, '"').replace(/\\'/g, "'").replace(/\\\\/g, '\\');
 }
 
 function parseFromFetch(raw: string): ParsedCloudCredential {

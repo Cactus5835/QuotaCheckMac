@@ -38,7 +38,7 @@ export class WindowManager {
 
   getAllWindows(): BrowserWindow[] {
     return [this.popoverWindow, this.mainWindow, this.hudWindow, this.onboardingWindow].filter(
-      (w): w is BrowserWindow => Boolean(w && !w.isDestroyed())
+      (w): w is BrowserWindow => Boolean(w && !w.isDestroyed()),
     );
   }
 
@@ -141,7 +141,7 @@ export class WindowManager {
     const centeredX = Math.round(trayBounds.x + trayBounds.width / 2 - width / 2);
     const x = Math.max(
       workArea.x + 8,
-      Math.min(centeredX, workArea.x + workArea.width - width - 8)
+      Math.min(centeredX, workArea.x + workArea.width - width - 8),
     );
 
     let y: number;
@@ -303,7 +303,7 @@ export class WindowManager {
   private resolveHudPosition(
     width: number,
     height: number,
-    saved?: FloatingHudPosition
+    saved?: FloatingHudPosition,
   ): FloatingHudPosition {
     if (saved) {
       const displays = screen.getAllDisplays();
@@ -381,10 +381,7 @@ export class WindowManager {
 
     win.on('closed', () => {
       this.onboardingWindow = null;
-      if (
-        process.platform === 'darwin' &&
-        (!this.mainWindow || this.mainWindow.isDestroyed())
-      ) {
+      if (process.platform === 'darwin' && (!this.mainWindow || this.mainWindow.isDestroyed())) {
         app.dock?.hide();
       }
     });

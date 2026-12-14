@@ -21,12 +21,10 @@ const api: QuotaCheckBridge & { resizePopover: (height: number) => void } = {
     };
   },
   refreshNow: (provider?: ProviderId) => ipcRenderer.invoke('app:refresh-now', provider),
-  updateSettings: (patch: Partial<AppSettings>) =>
-    ipcRenderer.invoke('app:update-settings', patch),
+  updateSettings: (patch: Partial<AppSettings>) => ipcRenderer.invoke('app:update-settings', patch),
   updateProviderConfig: (provider: ProviderId, patch: Partial<ProviderDisplayConfig>) =>
     ipcRenderer.invoke('app:update-provider-config', provider, patch),
-  reorderServices: (newOrder: ProviderId[]) =>
-    ipcRenderer.invoke('app:reorder-services', newOrder),
+  reorderServices: (newOrder: ProviderId[]) => ipcRenderer.invoke('app:reorder-services', newOrder),
   startOAuth: (provider: ProviderId) => ipcRenderer.invoke('oauth:start', provider),
   submitOAuthCode: (provider: ProviderId, codeOrUrl: string) =>
     ipcRenderer.invoke('oauth:submit-code', provider, codeOrUrl),
@@ -35,7 +33,7 @@ const api: QuotaCheckBridge & { resizePopover: (height: number) => void } = {
   saveManualCredential: (
     provider: ProviderId,
     value: string,
-    kind?: 'apiKey' | 'cookie' | 'token'
+    kind?: 'apiKey' | 'cookie' | 'token',
   ) => ipcRenderer.invoke('cred:save-manual', provider, value, kind),
   clearManualCredential: (provider: ProviderId) =>
     ipcRenderer.invoke('cred:clear-manual', provider),

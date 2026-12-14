@@ -69,13 +69,14 @@ export function parseClaudeProfile(root: Record<string, unknown>): {
   }
   return {
     planName: formatClaudePlanName(orgType, tier),
-    email: typeof account.email === 'string' && account.email.trim() ? account.email.trim() : undefined,
+    email:
+      typeof account.email === 'string' && account.email.trim() ? account.email.trim() : undefined,
   };
 }
 
 export function parseClaudeResponse(
   root: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): QuotaSnapshot {
   let genericSession: QuotaLimit | undefined;
   let genericWeekly: QuotaLimit | undefined;
@@ -151,7 +152,7 @@ export function parseClaudeResponse(
     fallbackWin: QuotaWindow | undefined,
     id: string,
     kind: 'fiveHour' | 'weekly',
-    displayName: string
+    displayName: string,
   ): QuotaLimit | undefined => {
     if (preferred) {
       return {
@@ -167,13 +168,19 @@ export function parseClaudeResponse(
     return { id, kind, displayName, window: fallbackWin };
   };
 
-  const session = mergeLimit(genericSession, legacySessionWin, 'five-hour', 'fiveHour', 'Current session');
+  const session = mergeLimit(
+    genericSession,
+    legacySessionWin,
+    'five-hour',
+    'fiveHour',
+    'Current session',
+  );
   const weekly = mergeLimit(genericWeekly, legacyWeeklyWin, 'weekly', 'weekly', 'All models');
 
   const appendLegacyModel = (name: string, win: QuotaWindow | undefined) => {
     if (!win) return;
     const idx = modelLimits.findIndex((m) =>
-      m.displayName.toLowerCase().includes(name.toLowerCase())
+      m.displayName.toLowerCase().includes(name.toLowerCase()),
     );
     if (idx >= 0) {
       if (!modelLimits[idx].window.resetsAt && win.resetsAt) {
@@ -208,7 +215,7 @@ export function parseClaudeResponse(
 async function ensureFreshVaultClaudeToken(
   ctx: ProviderContext,
   cred: StoredOAuthCredential,
-  nowMs: number
+  nowMs: number,
 ): Promise<StoredOAuthCredential> {
   const expMs = cred.expiresAt ? Date.parse(cred.expiresAt) : NaN;
   const expired = Number.isFinite(expMs) && expMs <= nowMs + 60_000;
@@ -236,7 +243,7 @@ async function fetchClaudeHttp(
   ctx: ProviderContext,
   accessToken: string,
   baseAccount: AccountSummary,
-  nowMs: number
+  nowMs: number,
 ): Promise<ProviderFetchResult> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,
@@ -253,7 +260,11 @@ async function fetchClaudeHttp(
       timeoutMs: 30_000,
     });
     if (res.status < 200 || res.status >= 300) {
-      return { ok: false, failure: makeHttpFailure(res.status, res.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(res.status, res.bodyText),
+        account: baseAccount,
+      };
     }
     const json = JSON.parse(res.bodyText) as Record<string, unknown>;
     let snapshot = parseClaudeResponse(json, nowMs);
@@ -270,7 +281,7 @@ async function fetchClaudeHttp(
       });
       if (profileRes.status >= 200 && profileRes.status < 300) {
         const profile = parseClaudeProfile(
-          JSON.parse(profileRes.bodyText) as Record<string, unknown>
+          JSON.parse(profileRes.bodyText) as Record<string, unknown>,
         );
         if (profile.planName) profilePlan = profile.planName;
         if (profile.email && !profileEmail) profileEmail = profile.email;
@@ -282,7 +293,7 @@ async function fetchClaudeHttp(
     snapshot = preserveFutureResetDates(
       { ...snapshot, planType: profilePlan },
       ctx.previousSnapshot,
-      nowMs
+      nowMs,
     );
     const account: AccountSummary = {
       ...baseAccount,
@@ -337,7 +348,10 @@ export const claudeProvider: ProviderAdapter = {
       hasAppAuth: Boolean(oauth),
       tryLocal: async () => {
         if (!local) {
-          return { ok: false, failure: { code: 'missingToken', message: 'Claude local credentials not found' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'Claude local credentials not found' },
+          };
         }
         const baseAccount: AccountSummary = {
           email: local.email,
@@ -364,7 +378,10 @@ export const claudeProvider: ProviderAdapter = {
       },
       tryAppAuth: async () => {
         if (!oauth) {
-          return { ok: false, failure: { code: 'missingToken', message: 'Claude OAuth not configured' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'Claude OAuth not configured' },
+          };
         }
         const baseAccount: AccountSummary = {
           email: oauth.email,

@@ -75,7 +75,7 @@ export class OAuthFlowManager {
 
   async start(
     provider: ProviderId,
-    options?: { copilotCustomClientId?: string }
+    options?: { copilotCustomClientId?: string },
   ): Promise<OAuthFlowState> {
     this.cancel(provider);
 
@@ -185,7 +185,8 @@ export class OAuthFlowManager {
 
       const accountObj = (json.account as Record<string, unknown> | undefined) ?? {};
       const orgObj = (json.organization as Record<string, unknown> | undefined) ?? {};
-      const email = typeof accountObj.email_address === 'string' ? accountObj.email_address : undefined;
+      const email =
+        typeof accountObj.email_address === 'string' ? accountObj.email_address : undefined;
       const accountId = typeof accountObj.uuid === 'string' ? accountObj.uuid : undefined;
       const organizationId = typeof orgObj.uuid === 'string' ? orgObj.uuid : undefined;
 
@@ -276,13 +277,15 @@ export class OAuthFlowManager {
           const json = JSON.parse(res.bodyText) as Record<string, unknown>;
           const accessToken = typeof json.access_token === 'string' ? json.access_token : '';
           if (!accessToken) throw new Error('Missing access_token from OpenAI OAuth');
-          const refreshToken = typeof json.refresh_token === 'string' ? json.refresh_token : undefined;
+          const refreshToken =
+            typeof json.refresh_token === 'string' ? json.refresh_token : undefined;
           const idToken = typeof json.id_token === 'string' ? json.id_token : undefined;
 
           const idClaims = idToken ? decodeJwtPayload(idToken) : undefined;
           const accessClaims = decodeJwtPayload(accessToken);
           const authClaim =
-            (accessClaims?.['https://api.openai.com/auth'] as Record<string, unknown> | undefined) ??
+            (accessClaims?.['https://api.openai.com/auth'] as
+              Record<string, unknown> | undefined) ??
             (idClaims?.['https://api.openai.com/auth'] as Record<string, unknown> | undefined);
 
           const email =
@@ -548,8 +551,7 @@ export class OAuthFlowManager {
               this.vault.setOAuth({
                 provider: 'cursor',
                 accessToken,
-                refreshToken:
-                  typeof json.refreshToken === 'string' ? json.refreshToken : undefined,
+                refreshToken: typeof json.refreshToken === 'string' ? json.refreshToken : undefined,
                 expiresAt: expMs ? new Date(expMs).toISOString() : undefined,
                 email,
                 accountId: userId || undefined,
@@ -588,7 +590,7 @@ export class OAuthFlowManager {
 
 export async function refreshOpenAIOAuthToken(
   network: UnifiedNetworkClient,
-  refreshToken: string
+  refreshToken: string,
 ): Promise<{ accessToken: string; refreshToken: string; idToken?: string }> {
   const res = await network.request({
     url: OPENAI_TOKEN_URL,
@@ -619,7 +621,7 @@ export async function refreshOpenAIOAuthToken(
 
 export async function refreshAnthropicOAuthToken(
   network: UnifiedNetworkClient,
-  refreshToken: string
+  refreshToken: string,
 ): Promise<{ accessToken: string; refreshToken: string; expiresAt?: string }> {
   const res = await network.request({
     url: CLAUDE_TOKEN_URL,

@@ -47,15 +47,16 @@ import { ProviderTile } from '../components/Icons';
 
 function formatCloudRemoteSummary(
   data: CloudQuotaData | undefined,
-  lang: ResolvedLanguage
+  lang: ResolvedLanguage,
 ): string {
   if (!data) {
     return tr(lang, 'No cloud record', '云端暂无记录');
   }
-  const parts = data.rows.map(row => {
-    const remaining = row.remaining === null
-      ? tr(lang, 'remaining unknown', '剩余未知')
-      : Number(row.remaining.toFixed(2)) + '%';
+  const parts = data.rows.map((row) => {
+    const remaining =
+      row.remaining === null
+        ? tr(lang, 'remaining unknown', '剩余未知')
+        : Number(row.remaining.toFixed(2)) + '%';
     const details = [row.label || row.kind, remaining];
     if (row.count != null) details.push(tr(lang, `${row.count} left`, `剩余 ${row.count}`));
     if (row.used != null) details.push(tr(lang, `used ${row.used}`, `已用 ${row.used}`));
@@ -93,8 +94,14 @@ export const SettingsView: React.FC<{
   onSelectSection: (s: SettingsSection) => void;
   nowMs?: number;
 }> = ({ state, section, onSelectSection, nowMs = Date.now() }) => {
-  const { settings, providers, oauthFlows, cloudSync, resolvedLanguage: lang, resolvedTheme } =
-    state;
+  const {
+    settings,
+    providers,
+    oauthFlows,
+    cloudSync,
+    resolvedLanguage: lang,
+    resolvedTheme,
+  } = state;
   const isDark = resolvedTheme === 'dark';
 
   // Local UI state for modals, drag-and-drop, cloud sync, and diagnostics
@@ -160,7 +167,7 @@ export const SettingsView: React.FC<{
     const res = await window.quotaCheck.saveManualCredential(
       manualModal.provider,
       manualModal.value,
-      manualModal.kind
+      manualModal.kind,
     );
     if (!res.ok) {
       setManualModal({ ...manualModal, error: res.error || 'Failed to save credential' });
@@ -172,9 +179,7 @@ export const SettingsView: React.FC<{
   const handleSaveCloudUrl = async (rawUrl: string) => {
     const normalized = normalizeCloudBaseUrl(rawUrl);
     if (!normalized.ok) {
-      setCloudUrlError(
-        tr(lang, normalized.error, '云端地址无效，请输入有效的 HTTPS 网站地址')
-      );
+      setCloudUrlError(tr(lang, normalized.error, '云端地址无效，请输入有效的 HTTPS 网站地址'));
       return;
     }
     setCloudUrlError(null);
@@ -206,7 +211,7 @@ export const SettingsView: React.FC<{
           tr(
             lang,
             'Saved Cookie could not be verified — please sign in in your external browser and paste a fresh cURL request.',
-            '校验失败：请确认已在外部浏览器完成登录，并重新复制最新的 cURL 或 Cookie。'
+            '校验失败：请确认已在外部浏览器完成登录，并重新复制最新的 cURL 或 Cookie。',
           ),
       });
       return;
@@ -217,7 +222,7 @@ export const SettingsView: React.FC<{
       text: tr(
         lang,
         'Cloud connected! Automatic sync is enabled and pushing current quotas.',
-        '云端验证成功！已自动开启云端同步并开始推送当前额度。'
+        '云端验证成功！已自动开启云端同步并开始推送当前额度。',
       ),
     });
   };
@@ -230,9 +235,13 @@ export const SettingsView: React.FC<{
           prev
             ? {
                 ...prev,
-                error: tr(lang, 'Clipboard is empty.', '剪贴板为空，请先在外部浏览器复制 cURL 或 Cookie。'),
+                error: tr(
+                  lang,
+                  'Clipboard is empty.',
+                  '剪贴板为空，请先在外部浏览器复制 cURL 或 Cookie。',
+                ),
               }
-            : prev
+            : prev,
         );
         return;
       }
@@ -242,9 +251,13 @@ export const SettingsView: React.FC<{
         prev
           ? {
               ...prev,
-              error: tr(lang, 'Could not read clipboard — press ⌘V / Ctrl+V to paste.', '读取剪贴板失败，请直接按 ⌘V / Ctrl+V 粘贴。'),
+              error: tr(
+                lang,
+                'Could not read clipboard — press ⌘V / Ctrl+V to paste.',
+                '读取剪贴板失败，请直接按 ⌘V / Ctrl+V 粘贴。',
+              ),
             }
-          : prev
+          : prev,
       );
     }
   };
@@ -257,7 +270,11 @@ export const SettingsView: React.FC<{
     setCloudNotice({
       ok: res.ok,
       text: res.ok
-        ? tr(lang, 'Connected to cloud API and loaded remote records.', '云端连接正常，已拉取最新云端记录。')
+        ? tr(
+            lang,
+            'Connected to cloud API and loaded remote records.',
+            '云端连接正常，已拉取最新云端记录。',
+          )
         : res.error || tr(lang, 'Cloud connection check failed.', '云端连接检测失败。'),
     });
   };
@@ -271,17 +288,29 @@ export const SettingsView: React.FC<{
     const summary = tr(
       lang,
       `Updated ${synced} · Already current or newer ${unchanged} · Skipped ${skipped} · Failed ${failed}`,
-      `已更新 ${synced} · 云端相同或更新 ${unchanged} · 已跳过 ${skipped} · 失败 ${failed}`
+      `已更新 ${synced} · 云端相同或更新 ${unchanged} · 已跳过 ${skipped} · 失败 ${failed}`,
     );
     setCloudNotice({ ok: res.ok, text: res.error ? summary + ' — ' + res.error : summary });
   };
 
   const navItems: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
-    { id: 'services', label: tr(lang, 'Services & Auth', '服务与凭据'), icon: <Layers size={14} /> },
+    {
+      id: 'services',
+      label: tr(lang, 'Services & Auth', '服务与凭据'),
+      icon: <Layers size={14} />,
+    },
     { id: 'display', label: tr(lang, 'Display', '外观与显示'), icon: <Monitor size={14} /> },
-    { id: 'refresh', label: tr(lang, 'Data & Refresh', '数据与刷新'), icon: <RefreshCw size={14} /> },
+    {
+      id: 'refresh',
+      label: tr(lang, 'Data & Refresh', '数据与刷新'),
+      icon: <RefreshCw size={14} />,
+    },
     { id: 'cloud', label: tr(lang, 'Cloud Sync', '云端同步'), icon: <Cloud size={14} /> },
-    { id: 'general', label: tr(lang, 'Alerts & General', '提醒与通用'), icon: <Sliders size={14} /> },
+    {
+      id: 'general',
+      label: tr(lang, 'Alerts & General', '提醒与通用'),
+      icon: <Sliders size={14} />,
+    },
   ];
 
   return (
@@ -312,7 +341,7 @@ export const SettingsView: React.FC<{
               {tr(
                 lang,
                 'Drag rows to reorder services globally. Local credentials are preferred by default, with OAuth / in-app credentials as automatic fallback.',
-                '拖拽行可调整全局展示顺序。默认采用「本地优先，OAuth 自动兜底」，也可按服务手动指定登录来源。'
+                '拖拽行可调整全局展示顺序。默认采用「本地优先，OAuth 自动兜底」，也可按服务手动指定登录来源。',
               )}
             </div>
 
@@ -344,7 +373,11 @@ export const SettingsView: React.FC<{
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <span
-                        style={{ color: 'var(--text-tertiary)', cursor: 'grab', display: 'inline-flex' }}
+                        style={{
+                          color: 'var(--text-tertiary)',
+                          cursor: 'grab',
+                          display: 'inline-flex',
+                        }}
                         title={tr(lang, 'Drag to reorder', '拖拽排序')}
                       >
                         <GripVertical size={14} />
@@ -353,7 +386,14 @@ export const SettingsView: React.FC<{
                       <ProviderTile provider={id} isDark={isDark} size={24} />
 
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 7,
+                            flexWrap: 'wrap',
+                          }}
+                        >
                           <span style={{ fontWeight: 600, fontSize: 13 }}>{desc.title}</span>
                           {rt.localDetected ? (
                             <span className="auth-pill" data-cat="local">
@@ -380,13 +420,13 @@ export const SettingsView: React.FC<{
                             ? tr(
                                 lang,
                                 'Queries official `agy` CLI at low frequency (5m min). Never extracts Google secrets.',
-                                '仅通过官方 `agy` CLI 低频查询（最短 5 分钟），不提取 Google 密钥。'
+                                '仅通过官方 `agy` CLI 低频查询（最短 5 分钟），不提取 Google 密钥。',
                               )
                             : id === 'claude'
                               ? tr(
                                   lang,
                                   'Local CLI/Desktop is strictly read-only. In-app OAuth uses an independent refreshable session.',
-                                  '本地 CLI/桌面版严格只读；应用内 OAuth 使用独立会话，可安全自动续期不挤下线。'
+                                  '本地 CLI/桌面版严格只读；应用内 OAuth 使用独立会话，可安全自动续期不挤下线。',
                                 )
                               : `${desc.vendor}`}
                         </div>
@@ -540,7 +580,7 @@ export const SettingsView: React.FC<{
                               {tr(
                                 lang,
                                 'Enter this one-time code on GitHub to authorize:',
-                                '请在打开的 GitHub 页面输入此一次性设备码：'
+                                '请在打开的 GitHub 页面输入此一次性设备码：',
                               )}
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -586,7 +626,7 @@ export const SettingsView: React.FC<{
                               {tr(
                                 lang,
                                 'Paste the authorization code shown in your browser after approving Claude access:',
-                                '在浏览器确认授权后，将页面显示的授权码粘贴到下方：'
+                                '在浏览器确认授权后，将页面显示的授权码粘贴到下方：',
                               )}
                             </div>
                             <div style={{ display: 'flex', gap: 6 }}>
@@ -602,7 +642,7 @@ export const SettingsView: React.FC<{
                                 onClick={async () => {
                                   const res = await window.quotaCheck.submitOAuthCode(
                                     id,
-                                    claudeCodeInput
+                                    claudeCodeInput,
                                   );
                                   if (res.status === 'success') setClaudeCodeInput('');
                                 }}
@@ -620,13 +660,25 @@ export const SettingsView: React.FC<{
                         )}
 
                         {flow.status === 'pending' && (
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                            <span>{flow.message || tr(lang, 'Waiting for browser sign-in…', '等待浏览器完成授权…')}</span>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                            }}
+                          >
+                            <span>
+                              {flow.message ||
+                                tr(lang, 'Waiting for browser sign-in…', '等待浏览器完成授权…')}
+                            </span>
                             <div style={{ display: 'flex', gap: 6 }}>
                               {flow.authorizeUrl && (
                                 <button
                                   className="btn btn-sm"
-                                  onClick={() => void window.quotaCheck.openExternal(flow.authorizeUrl!)}
+                                  onClick={() =>
+                                    void window.quotaCheck.openExternal(flow.authorizeUrl!)
+                                  }
                                 >
                                   <ExternalLink size={11} />
                                   {tr(lang, 'Re-open', '重新打开')}
@@ -643,9 +695,7 @@ export const SettingsView: React.FC<{
                         )}
 
                         {flow.status === 'error' && (
-                          <div style={{ color: 'var(--danger)' }}>
-                            {flow.message}
-                          </div>
+                          <div style={{ color: 'var(--danger)' }}>{flow.message}</div>
                         )}
                       </div>
                     )}
@@ -659,13 +709,17 @@ export const SettingsView: React.FC<{
               <div className="prefs-row">
                 <div>
                   <div className="prefs-row-title">
-                    {tr(lang, 'GitHub Copilot Custom OAuth Client ID', 'GitHub Copilot 自定义 OAuth Client ID')}
+                    {tr(
+                      lang,
+                      'GitHub Copilot Custom OAuth Client ID',
+                      'GitHub Copilot 自定义 OAuth Client ID',
+                    )}
                   </div>
                   <div className="prefs-row-sub">
                     {tr(
                       lang,
                       'Optional. Leave blank to use the built-in Device Flow client ID, or supply your own GitHub App Client ID.',
-                      '可选。留空则使用内置 Device Flow Client ID，或填写你自己的 GitHub App Client ID。'
+                      '可选。留空则使用内置 Device Flow Client ID，或填写你自己的 GitHub App Client ID。',
                     )}
                   </div>
                 </div>
@@ -693,16 +747,22 @@ export const SettingsView: React.FC<{
               {tr(
                 lang,
                 'Configure macOS status bar badges, Popover fields, Floating HUD, and theme.',
-                '配置 macOS 状态栏显示项、Popover 内容、桌面悬浮窗 HUD 与深浅色主题。'
+                '配置 macOS 状态栏显示项、Popover 内容、桌面悬浮窗 HUD 与深浅色主题。',
               )}
             </div>
 
             <div className="prefs-card">
               <div className="prefs-row">
                 <div>
-                  <div className="prefs-row-title">{tr(lang, 'Menu Bar Quota Window', '状态栏额度窗口')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Menu Bar Quota Window', '状态栏额度窗口')}
+                  </div>
                   <div className="prefs-row-sub">
-                    {tr(lang, 'Choose which window appears next to each icon in the macOS menu bar.', '选择 macOS 状态栏图标旁显示的额度窗口。')}
+                    {tr(
+                      lang,
+                      'Choose which window appears next to each icon in the macOS menu bar.',
+                      '选择 macOS 状态栏图标旁显示的额度窗口。',
+                    )}
                   </div>
                 </div>
                 <div className="segmented">
@@ -751,7 +811,9 @@ export const SettingsView: React.FC<{
 
               <div className="prefs-row">
                 <div>
-                  <div className="prefs-row-title">{tr(lang, 'Show Email in Popover', '弹出面板显示邮箱')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Show Email in Popover', '弹出面板显示邮箱')}
+                  </div>
                 </div>
                 <ToggleSwitch
                   checked={settings.popoverShowsEmail}
@@ -763,9 +825,15 @@ export const SettingsView: React.FC<{
 
               <div className="prefs-row">
                 <div>
-                  <div className="prefs-row-title">{tr(lang, 'Show Official Service Status Dots', '显示官方服务状态圆点')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Show Official Service Status Dots', '显示官方服务状态圆点')}
+                  </div>
                   <div className="prefs-row-sub">
-                    {tr(lang, 'OpenAI, Anthropic, and Cursor Statuspage indicators.', '显示 OpenAI、Anthropic、Cursor 官方状态页状态点。')}
+                    {tr(
+                      lang,
+                      'OpenAI, Anthropic, and Cursor Statuspage indicators.',
+                      '显示 OpenAI、Anthropic、Cursor 官方状态页状态点。',
+                    )}
                   </div>
                 </div>
                 <ToggleSwitch
@@ -778,12 +846,14 @@ export const SettingsView: React.FC<{
 
               <div className="prefs-row">
                 <div>
-                  <div className="prefs-row-title">{tr(lang, 'Desktop Floating HUD', '桌面悬浮窗（HUD）')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Desktop Floating HUD', '桌面悬浮窗（HUD）')}
+                  </div>
                   <div className="prefs-row-sub">
                     {tr(
                       lang,
                       'Always-on-top compact pill that snaps to screen edges and never steals focus.',
-                      '始终置顶、不抢焦点的迷你浮条，拖动靠近屏幕边缘自动吸附。'
+                      '始终置顶、不抢焦点的迷你浮条，拖动靠近屏幕边缘自动吸附。',
                     )}
                   </div>
                 </div>
@@ -798,10 +868,19 @@ export const SettingsView: React.FC<{
 
             {/* Per-service visibility matrix */}
             <div className="prefs-card">
-              <div className="prefs-row" style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                <span style={{ flex: 1 }}>{tr(lang, 'Per-Service Visibility', '各服务展示位开关')}</span>
-                <span style={{ width: 68, textAlign: 'center' }}>{tr(lang, 'Status Bar', '状态栏')}</span>
-                <span style={{ width: 68, textAlign: 'center' }}>{tr(lang, 'Popover', '弹出面板')}</span>
+              <div
+                className="prefs-row"
+                style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 600 }}
+              >
+                <span style={{ flex: 1 }}>
+                  {tr(lang, 'Per-Service Visibility', '各服务展示位开关')}
+                </span>
+                <span style={{ width: 68, textAlign: 'center' }}>
+                  {tr(lang, 'Status Bar', '状态栏')}
+                </span>
+                <span style={{ width: 68, textAlign: 'center' }}>
+                  {tr(lang, 'Popover', '弹出面板')}
+                </span>
                 <span style={{ width: 68, textAlign: 'center' }}>{tr(lang, 'HUD', '悬浮窗')}</span>
               </div>
               {settings.serviceOrder.map((id) => {
@@ -857,12 +936,14 @@ export const SettingsView: React.FC<{
             <div className="prefs-card">
               <div className="prefs-row">
                 <div>
-                  <div className="prefs-row-title">{tr(lang, 'Auto Refresh Interval', '自动刷新间隔')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Auto Refresh Interval', '自动刷新间隔')}
+                  </div>
                   <div className="prefs-row-sub">
                     {tr(
                       lang,
                       'Automatically slows down ×4 while locked, pauses during sleep, and backs off 10m on HTTP 429.',
-                      '锁屏时自动 4 倍降频、休眠期间暂停，遇到 429 自动退避 10 分钟。'
+                      '锁屏时自动 4 倍降频、休眠期间暂停，遇到 429 自动退避 10 分钟。',
                     )}
                   </div>
                 </div>
@@ -895,7 +976,7 @@ export const SettingsView: React.FC<{
               {tr(
                 lang,
                 'Push fresh local quota snapshots to your private cloud dashboard via /api/quota/mac.',
-                '通过 /api/quota/mac 将本地采集到的额度快照自动推送至你的私人云端看板。'
+                '通过 /api/quota/mac 将本地采集到的额度快照自动推送至你的私人云端看板。',
               )}
             </div>
 
@@ -915,7 +996,7 @@ export const SettingsView: React.FC<{
                   tr(
                     lang,
                     'Cloud sign-in expired — background sync is paused. Sign in again to resume.',
-                    '云端登录已过期，后台推送已暂停，请重新登录恢复同步。'
+                    '云端登录已过期，后台推送已暂停，请重新登录恢复同步。',
                   )}
               </div>
             )}
@@ -949,7 +1030,7 @@ export const SettingsView: React.FC<{
                     {tr(
                       lang,
                       'Pushes immediately when a supported service changes, throttles unchanged snapshots by heartbeat, and never overwrites cloud on local error.',
-                      '支持的平台额度变化时立即推送；无变化时按心跳间隔刷新时间戳；本地刷新失败绝不覆盖云端。'
+                      '支持的平台额度变化时立即推送；无变化时按心跳间隔刷新时间戳；本地刷新失败绝不覆盖云端。',
                     )}
                   </div>
                 </div>
@@ -1033,12 +1114,20 @@ export const SettingsView: React.FC<{
 
               <div className="prefs-row" style={{ flexWrap: 'wrap' }}>
                 <div style={{ minWidth: 160 }}>
-                  <div className="prefs-row-title">{tr(lang, 'Cloud Server URL', '云端服务地址')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Cloud Server URL', '云端服务地址')}
+                  </div>
                   <div className="prefs-row-sub">
-                    {tr(lang, 'Reads use /api/quota and uploads use /api/quota/mac.', '读取使用 /api/quota，上传使用 /api/quota/mac。')}
+                    {tr(
+                      lang,
+                      'Reads use /api/quota and uploads use /api/quota/mac.',
+                      '读取使用 /api/quota，上传使用 /api/quota/mac。',
+                    )}
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 260 }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 260 }}
+                >
                   <input
                     className="input mono"
                     style={{ flex: 1, fontSize: 11.5 }}
@@ -1080,7 +1169,7 @@ export const SettingsView: React.FC<{
                     {tr(
                       lang,
                       'Quota changes always push right away; unchanged data refreshes cloud timestamp at this cadence.',
-                      '额度数值有变化时立即推送；无变化时按此间隔刷新云端时间戳。'
+                      '额度数值有变化时立即推送；无变化时按此间隔刷新云端时间戳。',
                     )}
                   </div>
                 </div>
@@ -1114,7 +1203,7 @@ export const SettingsView: React.FC<{
                     {tr(
                       lang,
                       'Choose which services to sync automatically. Claude Code, Cursor and OpenCode Go are off by default.',
-                      '选择自动同步的平台。Claude Code、Cursor 和 OpenCode Go 默认关闭。'
+                      '选择自动同步的平台。Claude Code、Cursor 和 OpenCode Go 默认关闭。',
                     )}
                   </div>
                 </div>
@@ -1135,10 +1224,25 @@ export const SettingsView: React.FC<{
 
                 return (
                   <div className="prefs-row" key={id} style={{ opacity: enabled ? 1 : 0.55 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
                       <ProviderTile provider={id} isDark={isDark} size={22} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexWrap: 'wrap',
+                          }}
+                        >
                           <span style={{ fontWeight: 600, fontSize: 12.5 }}>{desc.title}</span>
                           {pushedAge && (
                             <span className="auth-pill" data-cat="local">
@@ -1203,13 +1307,13 @@ export const SettingsView: React.FC<{
                     ? tr(
                         lang,
                         `Last pushed ${formatRelativeAge(Date.parse(cloudSync.lastSyncedAt), lang, nowMs)}`,
-                        `最近推送：${formatRelativeAge(Date.parse(cloudSync.lastSyncedAt), lang, nowMs)}`
+                        `最近推送：${formatRelativeAge(Date.parse(cloudSync.lastSyncedAt), lang, nowMs)}`,
                       )
                     : cloudSync.lastCheckedAt
                       ? tr(
                           lang,
                           `Checked ${formatRelativeAge(Date.parse(cloudSync.lastCheckedAt), lang, nowMs)}`,
-                          `最近检测：${formatRelativeAge(Date.parse(cloudSync.lastCheckedAt), lang, nowMs)}`
+                          `最近检测：${formatRelativeAge(Date.parse(cloudSync.lastCheckedAt), lang, nowMs)}`,
                         )
                       : tr(lang, 'Ready to sync once signed in.', '登录云端后即可开始同步。')}
                 </div>
@@ -1240,7 +1344,7 @@ export const SettingsView: React.FC<{
               {tr(
                 lang,
                 'Low-quota desktop alerts, language, startup, and redacted logs.',
-                '低额度系统通知、界面语言、开机自启与本地脱敏诊断日志。'
+                '低额度系统通知、界面语言、开机自启与本地脱敏诊断日志。',
               )}
             </div>
 
@@ -1249,9 +1353,15 @@ export const SettingsView: React.FC<{
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Bell size={15} style={{ color: 'var(--text-secondary)' }} />
                   <div>
-                    <div className="prefs-row-title">{tr(lang, 'Low Quota Notifications', '低额度系统提醒')}</div>
+                    <div className="prefs-row-title">
+                      {tr(lang, 'Low Quota Notifications', '低额度系统提醒')}
+                    </div>
                     <div className="prefs-row-sub">
-                      {tr(lang, 'Notifies once per reset cycle when remaining quota falls below threshold.', '剩余额度低于阈值时，每个重置周期仅提醒一次。')}
+                      {tr(
+                        lang,
+                        'Notifies once per reset cycle when remaining quota falls below threshold.',
+                        '剩余额度低于阈值时，每个重置周期仅提醒一次。',
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1268,7 +1378,9 @@ export const SettingsView: React.FC<{
               {settings.alerts.enabled && (
                 <>
                   <div className="prefs-row">
-                    <div className="prefs-row-title">{tr(lang, '5-Hour Window Threshold', '5 小时窗口提醒阈值')}</div>
+                    <div className="prefs-row-title">
+                      {tr(lang, '5-Hour Window Threshold', '5 小时窗口提醒阈值')}
+                    </div>
                     <select
                       className="select tabular"
                       value={settings.alerts.fiveHourThreshold}
@@ -1289,7 +1401,9 @@ export const SettingsView: React.FC<{
                     </select>
                   </div>
                   <div className="prefs-row">
-                    <div className="prefs-row-title">{tr(lang, 'Weekly / Cycle Threshold', '周 / 计费周期提醒阈值')}</div>
+                    <div className="prefs-row-title">
+                      {tr(lang, 'Weekly / Cycle Threshold', '周 / 计费周期提醒阈值')}
+                    </div>
                     <select
                       className="select tabular"
                       value={settings.alerts.weeklyThreshold}
@@ -1338,7 +1452,9 @@ export const SettingsView: React.FC<{
 
               <div className="prefs-row">
                 <div>
-                  <div className="prefs-row-title">{tr(lang, 'Launch at Login', '开机自动启动')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Launch at Login', '开机自动启动')}
+                  </div>
                 </div>
                 <ToggleSwitch
                   checked={settings.launchAtLogin}
@@ -1352,12 +1468,14 @@ export const SettingsView: React.FC<{
             <div className="prefs-card">
               <div className="prefs-row">
                 <div>
-                  <div className="prefs-row-title">{tr(lang, 'Local Diagnostics', '本地诊断日志')}</div>
+                  <div className="prefs-row-title">
+                    {tr(lang, 'Local Diagnostics', '本地诊断日志')}
+                  </div>
                   <div className="prefs-row-sub">
                     {tr(
                       lang,
                       'Tokens, keys, and emails are automatically redacted. Zero external telemetry.',
-                      '所有令牌、密钥和邮箱均自动脱敏，零遥测上报。'
+                      '所有令牌、密钥和邮箱均自动脱敏，零遥测上报。',
                     )}
                   </div>
                 </div>
@@ -1427,7 +1545,7 @@ export const SettingsView: React.FC<{
               {tr(
                 lang,
                 'Stored encrypted using your operating system credential vault (safeStorage). Never modifies local CLI config files.',
-                '通过操作系统级加密凭据库（safeStorage）本地保存，绝不修改原有 CLI 配置文件。'
+                '通过操作系统级加密凭据库（safeStorage）本地保存，绝不修改原有 CLI 配置文件。',
               )}
             </div>
             <input
@@ -1463,183 +1581,204 @@ export const SettingsView: React.FC<{
       )}
 
       {/* External Browser Cloud Connect Modal */}
-      {cloudCookieModal && (() => {
-        const preview = cloudCookieModal.value.trim()
-          ? parseCloudCredentialInput(cloudCookieModal.value)
-          : null;
-        const configuredUrl = normalizeCloudBaseUrl(settings.cloudSync.baseUrl);
-        const hostMismatch =
-          preview?.ok &&
-          preview.detectedOrigin &&
-          configuredUrl.ok &&
-          preview.detectedOrigin !== configuredUrl.origin;
+      {cloudCookieModal &&
+        (() => {
+          const preview = cloudCookieModal.value.trim()
+            ? parseCloudCredentialInput(cloudCookieModal.value)
+            : null;
+          const configuredUrl = normalizeCloudBaseUrl(settings.cloudSync.baseUrl);
+          const hostMismatch =
+            preview?.ok &&
+            preview.detectedOrigin &&
+            configuredUrl.ok &&
+            preview.detectedOrigin !== configuredUrl.origin;
 
-        const formatLabel = preview?.ok
-          ? preview.format === 'curl'
-            ? 'Copy as cURL'
-            : preview.format === 'fetch'
-              ? 'Copy as fetch'
-              : preview.format === 'headers'
-                ? tr(lang, 'Request Headers', '请求头')
-                : 'Cookie'
-          : '';
+          const formatLabel = preview?.ok
+            ? preview.format === 'curl'
+              ? 'Copy as cURL'
+              : preview.format === 'fetch'
+                ? 'Copy as fetch'
+                : preview.format === 'headers'
+                  ? tr(lang, 'Request Headers', '请求头')
+                  : 'Cookie'
+            : '';
 
-        return (
-          <div className="modal-backdrop" onClick={() => setCloudCookieModal(null)}>
-            <div
-              className="modal-card"
-              style={{ width: 520, maxWidth: '94vw' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ fontSize: 14.5, fontWeight: 600 }}>
-                  {tr(lang, 'Connect Cloud via External Browser', '通过外部浏览器连接云端')}
-                </div>
-                <button
-                  className="btn btn-sm"
-                  onClick={() => {
-                    if (configuredUrl.ok) {
-                      void window.quotaCheck.openExternal(configuredUrl.loginUrl);
-                    }
+          return (
+            <div className="modal-backdrop" onClick={() => setCloudCookieModal(null)}>
+              <div
+                className="modal-card"
+                style={{ width: 520, maxWidth: '94vw' }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
                   }}
                 >
-                  <ExternalLink size={11} />
-                  {tr(lang, 'Open Login Page', '重新打开登录页')}
-                </button>
-              </div>
-
-              <div className="cloud-connect-steps">
-                <div>
-                  <strong>1.</strong>{' '}
-                  {tr(
-                    lang,
-                    'Complete sign-in in your default browser and wait until you are back on the QuotaCheck dashboard.',
-                    '在系统默认浏览器中完成登录，等待返回 QuotaCheck 看板。'
-                  )}
+                  <div style={{ fontSize: 14.5, fontWeight: 600 }}>
+                    {tr(lang, 'Connect Cloud via External Browser', '通过外部浏览器连接云端')}
+                  </div>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (configuredUrl.ok) {
+                        void window.quotaCheck.openExternal(configuredUrl.loginUrl);
+                      }
+                    }}
+                  >
+                    <ExternalLink size={11} />
+                    {tr(lang, 'Open Login Page', '重新打开登录页')}
+                  </button>
                 </div>
-                <div>
-                  <strong>2.</strong>{' '}
-                  {tr(
-                    lang,
-                    'On the dashboard, open DevTools (⌘⌥I / F12) → Network and reload. Copy the page or /api/quota request as cURL (or copy its Cookie header), then paste it below.',
-                    '在看板打开开发者工具（⌘⌥I / F12）→ Network 并刷新。对看板页面或 /api/quota 请求选择「Copy as cURL」（或复制该请求的 Cookie 头），粘贴到下方。'
-                  )}
-                </div>
-              </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  marginTop: 12,
-                  marginBottom: 6,
-                }}
-              >
-                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  {tr(lang, 'Paste cURL, fetch (Node.js), Request Headers, or Cookie:', '支持粘贴 cURL / fetch (Node.js) / 请求头 / 原始 Cookie：')}
-                </span>
-                <button
-                  className="btn btn-sm"
-                  type="button"
-                  disabled={cloudBusy}
-                  onClick={() => void handlePasteClipboardToCloudModal()}
-                >
-                  <ClipboardPaste size={12} />
-                  {tr(lang, 'Paste from Clipboard', '从剪贴板填充')}
-                </button>
-              </div>
-
-              <textarea
-                className="cloud-textarea mono"
-                rows={4}
-                autoFocus
-                spellCheck={false}
-                placeholder={tr(
-                  lang,
-                  "curl 'https://.../api/quota' -b '...'  OR  Cookie: name=value; ...",
-                  "curl 'https://.../api/quota' -b '...'  或  Cookie: name=value; ..."
-                )}
-                value={cloudCookieModal.value}
-                onChange={(e) =>
-                  setCloudCookieModal({ value: e.target.value, error: undefined })
-                }
-              />
-
-              {preview?.ok && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-                  <span className="auth-pill" data-cat="local">
-                    ✓{' '}
+                <div className="cloud-connect-steps">
+                  <div>
+                    <strong>1.</strong>{' '}
                     {tr(
                       lang,
-                      `Parsed ${preview.cookieCount} cookie(s) from ${formatLabel}`,
-                      `已从 ${formatLabel} 提取 ${preview.cookieCount} 项 Cookie`
+                      'Complete sign-in in your default browser and wait until you are back on the QuotaCheck dashboard.',
+                      '在系统默认浏览器中完成登录，等待返回 QuotaCheck 看板。',
+                    )}
+                  </div>
+                  <div>
+                    <strong>2.</strong>{' '}
+                    {tr(
+                      lang,
+                      'On the dashboard, open DevTools (⌘⌥I / F12) → Network and reload. Copy the page or /api/quota request as cURL (or copy its Cookie header), then paste it below.',
+                      '在看板打开开发者工具（⌘⌥I / F12）→ Network 并刷新。对看板页面或 /api/quota 请求选择「Copy as cURL」（或复制该请求的 Cookie 头），粘贴到下方。',
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    marginTop: 12,
+                    marginBottom: 6,
+                  }}
+                >
+                  <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                    {tr(
+                      lang,
+                      'Paste cURL, fetch (Node.js), Request Headers, or Cookie:',
+                      '支持粘贴 cURL / fetch (Node.js) / 请求头 / 原始 Cookie：',
                     )}
                   </span>
-                  {hostMismatch && (
-                    <span style={{ fontSize: 11, color: 'var(--status-low)' }}>
+                  <button
+                    className="btn btn-sm"
+                    type="button"
+                    disabled={cloudBusy}
+                    onClick={() => void handlePasteClipboardToCloudModal()}
+                  >
+                    <ClipboardPaste size={12} />
+                    {tr(lang, 'Paste from Clipboard', '从剪贴板填充')}
+                  </button>
+                </div>
+
+                <textarea
+                  className="cloud-textarea mono"
+                  rows={4}
+                  autoFocus
+                  spellCheck={false}
+                  placeholder={tr(
+                    lang,
+                    "curl 'https://.../api/quota' -b '...'  OR  Cookie: name=value; ...",
+                    "curl 'https://.../api/quota' -b '...'  或  Cookie: name=value; ...",
+                  )}
+                  value={cloudCookieModal.value}
+                  onChange={(e) => setCloudCookieModal({ value: e.target.value, error: undefined })}
+                />
+
+                {preview?.ok && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                      marginTop: 6,
+                    }}
+                  >
+                    <span className="auth-pill" data-cat="local">
+                      ✓{' '}
                       {tr(
                         lang,
-                        `Note: cURL host (${preview.detectedOrigin}) differs from configured URL`,
-                        `提示：粘贴的请求域名（${preview.detectedOrigin}）与当前配置的云端地址不同`
+                        `Parsed ${preview.cookieCount} cookie(s) from ${formatLabel}`,
+                        `已从 ${formatLabel} 提取 ${preview.cookieCount} 项 Cookie`,
                       )}
                     </span>
-                  )}
-                </div>
-              )}
+                    {hostMismatch && (
+                      <span style={{ fontSize: 11, color: 'var(--status-low)' }}>
+                        {tr(
+                          lang,
+                          `Note: cURL host (${preview.detectedOrigin}) differs from configured URL`,
+                          `提示：粘贴的请求域名（${preview.detectedOrigin}）与当前配置的云端地址不同`,
+                        )}
+                      </span>
+                    )}
+                  </div>
+                )}
 
-              {preview && !preview.ok && !cloudCookieModal.error && (
-                <div style={{ color: 'var(--status-low)', fontSize: 11.5, marginTop: 6 }}>
-                  {preview.reason === 'missingCookieInFetch'
-                    ? tr(
-                        lang,
-                        preview.error,
-                        '浏览器的「Copy as fetch」默认隐藏 HttpOnly Cookie，请改用「Copy as cURL」或「Copy as fetch (Node.js)」。'
-                      )
-                    : preview.reason === 'missingCookieInCurl'
+                {preview && !preview.ok && !cloudCookieModal.error && (
+                  <div style={{ color: 'var(--status-low)', fontSize: 11.5, marginTop: 6 }}>
+                    {preview.reason === 'missingCookieInFetch'
                       ? tr(
                           lang,
                           preview.error,
-                          '未在 cURL 中找到 Cookie，请确认已在外部浏览器登录并复制 /api/quota 或页面请求。'
+                          '浏览器的「Copy as fetch」默认隐藏 HttpOnly Cookie，请改用「Copy as cURL」或「Copy as fetch (Node.js)」。',
                         )
-                      : tr(lang, preview.error, '未识别到有效 Cookie，请尝试右键请求「Copy as cURL」。')}
-                </div>
-              )}
-
-              {cloudCookieModal.error && (
-                <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 6 }}>
-                  {cloudCookieModal.error}
-                </div>
-              )}
-
-              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 8 }}>
-                {tr(
-                  lang,
-                  'Stored encrypted locally via OS safeStorage and automatically redacted from diagnostic logs.',
-                  '仅保存在本机系统 safeStorage 加密凭据库，诊断日志中自动脱敏。'
+                      : preview.reason === 'missingCookieInCurl'
+                        ? tr(
+                            lang,
+                            preview.error,
+                            '未在 cURL 中找到 Cookie，请确认已在外部浏览器登录并复制 /api/quota 或页面请求。',
+                          )
+                        : tr(
+                            lang,
+                            preview.error,
+                            '未识别到有效 Cookie，请尝试右键请求「Copy as cURL」。',
+                          )}
+                  </div>
                 )}
-              </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-                <button className="btn" onClick={() => setCloudCookieModal(null)}>
-                  {tr(lang, 'Cancel', '取消')}
-                </button>
-                <button
-                  className="btn btn-primary"
-                  disabled={cloudBusy || !cloudCookieModal.value.trim()}
-                  onClick={() => void handleSaveCloudCookie()}
-                >
-                  {cloudBusy
-                    ? tr(lang, 'Verifying…', '验证中…')
-                    : tr(lang, 'Verify & Enable Sync', '验证并开启同步')}
-                </button>
+                {cloudCookieModal.error && (
+                  <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 6 }}>
+                    {cloudCookieModal.error}
+                  </div>
+                )}
+
+                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 8 }}>
+                  {tr(
+                    lang,
+                    'Stored encrypted locally via OS safeStorage and automatically redacted from diagnostic logs.',
+                    '仅保存在本机系统 safeStorage 加密凭据库，诊断日志中自动脱敏。',
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                  <button className="btn" onClick={() => setCloudCookieModal(null)}>
+                    {tr(lang, 'Cancel', '取消')}
+                  </button>
+                  <button
+                    className="btn btn-primary"
+                    disabled={cloudBusy || !cloudCookieModal.value.trim()}
+                    onClick={() => void handleSaveCloudCookie()}
+                  >
+                    {cloudBusy
+                      ? tr(lang, 'Verifying…', '验证中…')
+                      : tr(lang, 'Verify & Enable Sync', '验证并开启同步')}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        );
-      })()}
-
+          );
+        })()}
     </>
   );
 };

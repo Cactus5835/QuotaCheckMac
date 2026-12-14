@@ -2,11 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { formatResetClock, tr } from '@shared/i18n';
 import { PROVIDER_DESCRIPTORS } from '@shared/providers';
 import { getQuotaStatusColor } from '@shared/status';
-import type {
-  AppStatePayload,
-  ProviderId,
-  QuotaHistoryEvent,
-} from '@shared/types';
+import type { AppStatePayload, ProviderId, QuotaHistoryEvent } from '@shared/types';
 import { ProviderTile } from '../components/Icons';
 
 interface ChartPoint {
@@ -70,7 +66,10 @@ const TimelineChart: React.FC<{
   const ticks = [100, 50, 20, 0];
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ width: '100%', height: 'auto', display: 'block' }}
+    >
       {ticks.map((t) => {
         const y = toY(t);
         return (
@@ -102,35 +101,30 @@ const TimelineChart: React.FC<{
         if (seg.length === 1) {
           const p = seg[0];
           return (
-            <circle
-              key={sIdx}
-              cx={toX(p.ts)}
-              cy={toY(p.remaining)}
-              r={3.5}
-              fill={strokeColor}
-            />
+            <circle key={sIdx} cx={toX(p.ts)} cy={toY(p.remaining)} r={3.5} fill={strokeColor} />
           );
         }
         const pathD = seg
-          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(p.ts).toFixed(1)} ${toY(p.remaining).toFixed(1)}`)
+          .map(
+            (p, i) =>
+              `${i === 0 ? 'M' : 'L'} ${toX(p.ts).toFixed(1)} ${toY(p.remaining).toFixed(1)}`,
+          )
           .join(' ');
         const areaD = `${pathD} L ${toX(seg[seg.length - 1].ts).toFixed(1)} ${toY(0).toFixed(1)} L ${toX(seg[0].ts).toFixed(1)} ${toY(0).toFixed(1)} Z`;
 
         return (
           <g key={sIdx}>
             <path d={areaD} fill={strokeColor} opacity={0.1} />
-            <path d={pathD} fill="none" stroke={strokeColor} strokeWidth={2} strokeLinejoin="round" />
+            <path
+              d={pathD}
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth={2}
+              strokeLinejoin="round"
+            />
             {seg.map((p, i) => (
-              <circle
-                key={i}
-                cx={toX(p.ts)}
-                cy={toY(p.remaining)}
-                r={2.8}
-                fill={strokeColor}
-              >
-                <title>
-                  {`${p.remaining}% · ${new Date(p.ts).toLocaleTimeString()}`}
-                </title>
+              <circle key={i} cx={toX(p.ts)} cy={toY(p.remaining)} r={2.8} fill={strokeColor}>
+                <title>{`${p.remaining}% · ${new Date(p.ts).toLocaleTimeString()}`}</title>
               </circle>
             ))}
           </g>
@@ -138,7 +132,13 @@ const TimelineChart: React.FC<{
       })}
 
       {/* X axis start & end labels */}
-      <text x={pad.left} y={height - 6} fill="var(--text-tertiary)" fontSize={9.5} className="tabular">
+      <text
+        x={pad.left}
+        y={height - 6}
+        fill="var(--text-tertiary)"
+        fontSize={9.5}
+        className="tabular"
+      >
         {new Date(minTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
       </text>
       <text
@@ -177,10 +177,7 @@ export const HistoryView: React.FC<{
     return d.getTime();
   }, [nowMs]);
 
-  const cutoffMs =
-    windowKind === 'fiveHour'
-      ? startOfTodayMs
-      : nowMs - 14 * 24 * 60 * 60 * 1000;
+  const cutoffMs = windowKind === 'fiveHour' ? startOfTodayMs : nowMs - 14 * 24 * 60 * 60 * 1000;
 
   return (
     <>
@@ -207,14 +204,21 @@ export const HistoryView: React.FC<{
       </aside>
 
       <main className="content-pane">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
           <div>
             <div className="page-title">{tr(lang, 'Quota History', '额度历史曲线')}</div>
             <div className="page-desc">
               {tr(
                 lang,
                 'Tracks remaining quota changes and reset cycles locally for the past 15 days.',
-                '本机记录近 15 天的剩余额度变动与重置周期，不上传任何数据。'
+                '本机记录近 15 天的剩余额度变动与重置周期，不上传任何数据。',
               )}
             </div>
           </div>
@@ -238,7 +242,10 @@ export const HistoryView: React.FC<{
         </div>
 
         {visibleProviders.length === 0 ? (
-          <div className="prefs-card" style={{ padding: 28, textAlign: 'center', color: 'var(--text-secondary)' }}>
+          <div
+            className="prefs-card"
+            style={{ padding: 28, textAlign: 'center', color: 'var(--text-secondary)' }}
+          >
             {tr(lang, 'No services enabled yet.', '当前未启用任何服务。')}
           </div>
         ) : (
@@ -250,7 +257,7 @@ export const HistoryView: React.FC<{
                 (e) =>
                   e.provider === providerId &&
                   e.limitKind === windowKind &&
-                  Date.parse(e.sampledAt) >= cutoffMs
+                  Date.parse(e.sampledAt) >= cutoffMs,
               )
               .sort((a, b) => Date.parse(a.sampledAt) - Date.parse(b.sampledAt));
 
@@ -258,7 +265,7 @@ export const HistoryView: React.FC<{
               (s) =>
                 s.provider === providerId &&
                 s.limitKind === windowKind &&
-                Date.parse(s.sampledAt) >= cutoffMs
+                Date.parse(s.sampledAt) >= cutoffMs,
             );
 
             const points: ChartPoint[] = matchingEvents.map((e) => ({
@@ -280,7 +287,7 @@ export const HistoryView: React.FC<{
                 ? runtime.snapshot?.primaryLimit?.kind === 'fiveHour'
                   ? runtime.snapshot.primaryLimit
                   : undefined
-                : runtime.snapshot?.secondaryLimit ?? runtime.snapshot?.primaryLimit;
+                : (runtime.snapshot?.secondaryLimit ?? runtime.snapshot?.primaryLimit);
 
             const currentRem = currentLimit
               ? Math.round(currentLimit.window.remainingPercent)
@@ -288,7 +295,14 @@ export const HistoryView: React.FC<{
 
             return (
               <div className="prefs-card" key={providerId} style={{ padding: '14px 16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 10,
+                  }}
+                >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                     <ProviderTile provider={providerId} isDark={isDark} size={22} />
                     <div>

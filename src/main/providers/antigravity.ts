@@ -39,18 +39,22 @@ function clearUnstartedReset(win: QuotaWindow | undefined): QuotaWindow | undefi
 
 export function parseAntigravityCliResponse(
   root: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): QuotaSnapshot | undefined {
   const status = typeof root.status === 'string' ? root.status : 'SUCCESS';
   if (status !== 'SUCCESS') return undefined;
 
   const command = root.command as Record<string, unknown> | undefined;
-  const data = (command?.data as Record<string, unknown> | undefined) ??
+  const data =
+    (command?.data as Record<string, unknown> | undefined) ??
     (root.data as Record<string, unknown> | undefined) ??
     root;
   const groups = Array.isArray(data.groups) ? (data.groups as Array<Record<string, unknown>>) : [];
 
-  const bucketsById = new Map<string, { displayName: string; kind: QuotaLimit['kind']; window: QuotaWindow }>();
+  const bucketsById = new Map<
+    string,
+    { displayName: string; kind: QuotaLimit['kind']; window: QuotaWindow }
+  >();
 
   const adoptMin = (
     id: string,
@@ -58,7 +62,7 @@ export function parseAntigravityCliResponse(
     kind: QuotaLimit['kind'],
     remainingFraction: number,
     resetsAt: string | undefined,
-    windowSeconds: number
+    windowSeconds: number,
   ) => {
     const usedPercent = Math.max(0, Math.min(100, (1 - remainingFraction) * 100));
     const remainingPercent = Math.max(0, Math.min(100, remainingFraction * 100));
@@ -78,7 +82,8 @@ export function parseAntigravityCliResponse(
     for (const bucket of buckets) {
       if (bucket.disabled === true) continue;
       const rawFrac = bucket.remaining_fraction ?? bucket.remainingFraction;
-      const frac = typeof rawFrac === 'number' ? rawFrac : typeof rawFrac === 'string' ? Number(rawFrac) : NaN;
+      const frac =
+        typeof rawFrac === 'number' ? rawFrac : typeof rawFrac === 'string' ? Number(rawFrac) : NaN;
       if (!Number.isFinite(frac) || frac < 0 || frac > 1) continue;
 
       const id = String(bucket.id ?? bucket.bucketId ?? '').toLowerCase();
@@ -86,15 +91,30 @@ export function parseAntigravityCliResponse(
       const resetsAt = parseDateIso(bucket.reset_time ?? bucket.resetTime);
 
       if (id === 'gemini-argon-wtu-weekly') {
-        adoptMin('gemini-argon-wtu-weekly', 'Gemini 4 Argon', 'modelWeekly', frac, resetsAt, 7 * 86400);
+        adoptMin(
+          'gemini-argon-wtu-weekly',
+          'Gemini 4 Argon',
+          'modelWeekly',
+          frac,
+          resetsAt,
+          7 * 86400,
+        );
         continue;
       }
       if (id === 'gemini-carbon-wtu-weekly') {
-        adoptMin('gemini-carbon-wtu-weekly', 'Gemini 4 Carbon', 'modelWeekly', frac, resetsAt, 7 * 86400);
+        adoptMin(
+          'gemini-carbon-wtu-weekly',
+          'Gemini 4 Carbon',
+          'modelWeekly',
+          frac,
+          resetsAt,
+          7 * 86400,
+        );
         continue;
       }
 
-      const isGemini = id.startsWith('gemini') || name.includes('gemini') || groupName.includes('gemini');
+      const isGemini =
+        id.startsWith('gemini') || name.includes('gemini') || groupName.includes('gemini');
       const isWeekly = id.includes('weekly') || name.includes('weekly') || name.includes('7d');
 
       if (isGemini) {
@@ -141,7 +161,7 @@ export function parseAntigravityCliResponse(
 function runAgyCommand(
   cliPath: string,
   args: string[],
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
 ): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }> {
   return new Promise((resolve) => {
     const cleanEnv: NodeJS.ProcessEnv = {
@@ -273,7 +293,7 @@ export const antigravityProvider: ProviderAdapter = {
       run = await runAgyCommand(
         info.cliPath,
         ['-p', '/usage', '--output-format', 'json', '--log-file', nullLog],
-        env
+        env,
       );
       parsedJson = extractFirstJsonObject(run.stdout);
       snapshot = parsedJson ? parseAntigravityCliResponse(parsedJson, nowMs) : undefined;
@@ -290,10 +310,19 @@ export const antigravityProvider: ProviderAdapter = {
     }
 
     const combinedErr = `${run.stderr} ${run.stdout}`.toLowerCase();
-    if (combinedErr.includes('429') || combinedErr.includes('rate limit') || combinedErr.includes('quota exceeded')) {
+    if (
+      combinedErr.includes('429') ||
+      combinedErr.includes('rate limit') ||
+      combinedErr.includes('quota exceeded')
+    ) {
       return {
         ok: false,
-        failure: { code: 'http', httpStatus: 429, rateLimited: true, message: 'HTTP 429 rate limited' },
+        failure: {
+          code: 'http',
+          httpStatus: 429,
+          rateLimited: true,
+          message: 'HTTP 429 rate limited',
+        },
         account: baseAccount,
       };
     }

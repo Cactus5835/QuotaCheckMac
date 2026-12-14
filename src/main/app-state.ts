@@ -25,11 +25,7 @@ import type {
 } from '../shared/types';
 import { findExecutable, sanitizeApiKey } from './auth/local-credentials';
 import { OAuthFlowManager, type BrowserOpener } from './auth/oauth-flows';
-import {
-  CloudSyncManager,
-  ElectronCloudTransport,
-  type CloudTransport,
-} from './cloud-sync';
+import { CloudSyncManager, ElectronCloudTransport, type CloudTransport } from './cloud-sync';
 import { UnifiedNetworkClient } from './network';
 import { PROVIDER_ADAPTERS } from './providers/registry';
 import { fetchServiceStatuses } from './providers/service-status';
@@ -57,16 +53,13 @@ export interface AppStateHooks {
   sendNotification: (
     title: string,
     body: string,
-    target?: { tab: MainTab; section?: SettingsSection }
+    target?: { tab: MainTab; section?: SettingsSection },
   ) => void;
   setLaunchAtLogin: (enabled: boolean) => void;
   onStateBroadcast: (payload: AppStatePayload) => void;
 }
 
-export function formatFailureMessage(
-  failure: QuotaFailure,
-  lang: ResolvedLanguage
-): string {
+export function formatFailureMessage(failure: QuotaFailure, lang: ResolvedLanguage): string {
   switch (failure.code) {
     case 'missingToken':
       return tr(lang, 'Not signed in', '未登录');
@@ -74,49 +67,37 @@ export function formatFailureMessage(
       return tr(
         lang,
         'Local sign-in expired — renew CLI login or sign in via OAuth',
-        '本地登录已过期，请刷新终端登录或改用 OAuth 登录'
+        '本地登录已过期，请刷新终端登录或改用 OAuth 登录',
       );
     case 'cliMissing':
       return tr(
         lang,
         'Install the official agy CLI to check quota',
-        '未检测到官方 agy CLI，安装后可查询额度'
+        '未检测到官方 agy CLI，安装后可查询额度',
       );
     case 'signedOut':
-      return tr(
-        lang,
-        'Sign in to agy again, then refresh',
-        '请在终端运行 agy 重新登录后刷新'
-      );
+      return tr(lang, 'Sign in to agy again, then refresh', '请在终端运行 agy 重新登录后刷新');
     case 'entitlementError':
       return tr(
         lang,
         'This API key does not have an OpenCode Go subscription',
-        '该 API Key 没有 OpenCode Go 订阅'
+        '该 API Key 没有 OpenCode Go 订阅',
       );
     case 'tokenRefreshFailed':
-      return tr(
-        lang,
-        'Token refresh failed — please sign in again',
-        '令牌续期失败，请重新登录'
-      );
+      return tr(lang, 'Token refresh failed — please sign in again', '令牌续期失败，请重新登录');
     case 'network': {
       switch (failure.networkKind) {
         case 'offline':
           return tr(lang, 'No network connection', '网络未连接');
         case 'cannotConnect':
-          return tr(
-            lang,
-            "Can't reach service — check your network",
-            '连不上服务，请检查网络'
-          );
+          return tr(lang, "Can't reach service — check your network", '连不上服务，请检查网络');
         case 'timedOut':
           return tr(lang, 'Connection timed out', '连接超时，请检查网络');
         case 'tls':
           return tr(
             lang,
             'Secure connection failed — check certificates',
-            '安全连接失败，请检查证书'
+            '安全连接失败，请检查证书',
           );
         default:
           return tr(lang, 'Network connection failed', '网络连接失败');
@@ -124,30 +105,18 @@ export function formatFailureMessage(
     }
     case 'http': {
       if (failure.intercepted) {
-        return tr(
-          lang,
-          'Request intercepted by gateway',
-          '请求被网关拦截'
-        );
+        return tr(lang, 'Request intercepted by gateway', '请求被网关拦截');
       }
       if (failure.httpStatus === 429) {
-        return tr(
-          lang,
-          'Rate limited — backing off for 10 min',
-          '请求频率受限，已暂停 10 分钟'
-        );
+        return tr(lang, 'Rate limited — backing off for 10 min', '请求频率受限，已暂停 10 分钟');
       }
       if (failure.httpStatus === 401 || failure.httpStatus === 403) {
-        return tr(
-          lang,
-          'Sign-in expired or unauthorized',
-          '登录已失效或无权限，请重新登录'
-        );
+        return tr(lang, 'Sign-in expired or unauthorized', '登录已失效或无权限，请重新登录');
       }
       return tr(
         lang,
         `Service error (HTTP ${failure.httpStatus ?? '?'})`,
-        `服务返回异常（HTTP ${failure.httpStatus ?? '?'}）`
+        `服务返回异常（HTTP ${failure.httpStatus ?? '?'}）`,
       );
     }
     case 'decode':
@@ -219,7 +188,7 @@ export class AppStateController {
         onQuotaTick: () => this.refreshActiveProviders('periodic'),
         onServiceStatusTick: () => this.refreshServiceStatuses(),
       },
-      settings.refreshIntervalMinutes
+      settings.refreshIntervalMinutes,
     );
 
     this.oauthManager = new OAuthFlowManager({
@@ -402,7 +371,7 @@ export class AppStateController {
           result.accountKey,
           result.snapshot,
           settings.alerts,
-          finishedAt
+          finishedAt,
         );
         if (triggers.length > 0) {
           const lang = resolveLanguage(settings.language, this.hooks.getSystemLocale());
@@ -411,12 +380,12 @@ export class AppStateController {
             const title = tr(
               lang,
               `${desc.title} Low Quota (${trig.remainingPercent}%)`,
-              `${desc.title} 额度偏低（剩余 ${trig.remainingPercent}%）`
+              `${desc.title} 额度偏低（剩余 ${trig.remainingPercent}%）`,
             );
             const body = tr(
               lang,
               `${trig.limit.displayName} remaining quota dropped to ${trig.remainingPercent}% (threshold ${trig.threshold}%).`,
-              `${trig.limit.displayName} 剩余额度已降至 ${trig.remainingPercent}%（阈值 ${trig.threshold}%）。`
+              `${trig.limit.displayName} 剩余额度已降至 ${trig.remainingPercent}%（阈值 ${trig.threshold}%）。`,
             );
             this.hooks.sendNotification(title, body, { tab: 'history' });
           }
@@ -475,20 +444,14 @@ export class AppStateController {
       this.broadcast();
       return;
     }
-    await Promise.all([
-      this.refreshActiveProviders('manual'),
-      this.refreshServiceStatuses(),
-    ]);
+    await Promise.all([this.refreshActiveProviders('manual'), this.refreshServiceStatuses()]);
   }
 
   updateSettings(patch: Partial<AppSettings>): AppSettings {
     const prev = this.settingsStore.get();
     const next = this.settingsStore.update(patch);
 
-    if (
-      patch.cloudSync &&
-      JSON.stringify(prev.cloudSync) !== JSON.stringify(next.cloudSync)
-    ) {
+    if (patch.cloudSync && JSON.stringify(prev.cloudSync) !== JSON.stringify(next.cloudSync)) {
       void this.cloudSync.onSettingsChanged(prev.cloudSync, next.cloudSync);
     }
 
@@ -507,10 +470,7 @@ export class AppStateController {
     return next;
   }
 
-  updateProviderConfig(
-    provider: ProviderId,
-    patch: Partial<ProviderDisplayConfig>
-  ): AppSettings {
+  updateProviderConfig(provider: ProviderId, patch: Partial<ProviderDisplayConfig>): AppSettings {
     const prev = this.settingsStore.get();
     const next = this.settingsStore.updateProvider(provider, patch);
     const wasActive = isProviderQuotaActive(prev, provider);
@@ -566,14 +526,17 @@ export class AppStateController {
   async saveManualCredential(
     provider: ProviderId,
     rawValue: string,
-    kind: 'apiKey' | 'cookie' | 'token' = 'apiKey'
+    kind: 'apiKey' | 'cookie' | 'token' = 'apiKey',
   ): Promise<{ ok: boolean; error?: string }> {
     const trimmed = rawValue.trim();
     if (!trimmed) {
       return { ok: false, error: 'Credential cannot be empty' };
     }
     if (kind === 'apiKey' && !sanitizeApiKey(trimmed)) {
-      return { ok: false, error: 'Invalid API key format (must be at least 10 printable ASCII characters)' };
+      return {
+        ok: false,
+        error: 'Invalid API key format (must be at least 10 printable ASCII characters)',
+      };
     }
     this.vaultStore.setManual({
       provider,
@@ -620,7 +583,7 @@ export class AppStateController {
   }
 
   async saveCloudCookie(
-    rawCookieOrCurl: string
+    rawCookieOrCurl: string,
   ): Promise<{ ok: boolean; verified?: boolean; error?: string }> {
     const res = await this.cloudSync.saveManualCookie(rawCookieOrCurl);
     if (res.ok && res.verified) {
@@ -647,7 +610,6 @@ export class AppStateController {
   async syncCloudNow(provider?: CloudSyncProviderId): Promise<CloudSyncActionResult> {
     return this.cloudSync.syncNow(provider);
   }
-
 
   async launchAgyLogin(): Promise<{ ok: boolean; message: string }> {
     const agyPath = findExecutable('agy');

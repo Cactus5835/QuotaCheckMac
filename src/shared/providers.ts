@@ -2,12 +2,7 @@ import { createDefaultCloudSyncSettings } from './cloud-sync';
 import type { AppSettings, ProviderDisplayConfig, ProviderId } from './types';
 
 export type OAuthStrategyKind =
-  | 'pkce-loopback'
-  | 'pkce-code'
-  | 'device-flow'
-  | 'workos-poll'
-  | 'cli-guided'
-  | 'api-key';
+  'pkce-loopback' | 'pkce-code' | 'device-flow' | 'workos-poll' | 'cli-guided' | 'api-key';
 
 export interface ProviderDescriptor {
   id: ProviderId;
@@ -154,7 +149,7 @@ export const PROVIDER_DESCRIPTORS: Record<ProviderId, ProviderDescriptor> = {
 };
 
 export const ALL_PROVIDERS: ProviderDescriptor[] = DEFAULT_SERVICE_ORDER.map(
-  (id) => PROVIDER_DESCRIPTORS[id]
+  (id) => PROVIDER_DESCRIPTORS[id],
 );
 
 export function createDefaultProviderConfig(id: ProviderId): ProviderDisplayConfig {
@@ -201,7 +196,11 @@ export function normalizeServiceOrder(order: unknown): ProviderId[] {
   const result: ProviderId[] = [];
   if (Array.isArray(order)) {
     for (const item of order) {
-      if (typeof item === 'string' && valid.has(item as ProviderId) && !result.includes(item as ProviderId)) {
+      if (
+        typeof item === 'string' &&
+        valid.has(item as ProviderId) &&
+        !result.includes(item as ProviderId)
+      ) {
         result.push(item as ProviderId);
       }
     }

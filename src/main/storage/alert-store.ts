@@ -49,13 +49,13 @@ export class QuotaAlertStore {
     accountKey: string,
     snapshot: QuotaSnapshot,
     settings: AlertSettings,
-    nowMs = Date.now()
+    nowMs = Date.now(),
   ): LowQuotaTrigger[] {
     if (!settings.enabled || snapshot.isUnlimited) return [];
 
     const triggers: LowQuotaTrigger[] = [];
-    const limits = [snapshot.primaryLimit, snapshot.secondaryLimit].filter(
-      (l): l is QuotaLimit => Boolean(l)
+    const limits = [snapshot.primaryLimit, snapshot.secondaryLimit].filter((l): l is QuotaLimit =>
+      Boolean(l),
     );
     let mutated = false;
 

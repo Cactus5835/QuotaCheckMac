@@ -31,7 +31,7 @@ function sameResetWindow(aIso?: string, bIso?: string): boolean {
 export function makeSeriesKey(
   provider: ProviderId,
   accountKey: string,
-  limitKind: 'fiveHour' | 'weekly'
+  limitKind: 'fiveHour' | 'weekly',
 ): string {
   return `${provider}:${accountKey}:${limitKind}`;
 }
@@ -61,7 +61,7 @@ export class QuotaHistoryStore {
     provider: ProviderId,
     accountKey: string,
     snapshot: QuotaSnapshot,
-    nowMs = Date.now()
+    nowMs = Date.now(),
   ): boolean {
     const standardLimits: Array<{ limit: QuotaLimit; kind: 'fiveHour' | 'weekly' }> = [];
     const seenKinds = new Set<'fiveHour' | 'weekly'>();
@@ -89,7 +89,7 @@ export class QuotaHistoryStore {
     for (const { limit, kind } of standardLimits) {
       const seriesKey = makeSeriesKey(provider, accountKey, kind);
       const roundedRemaining = Math.round(
-        Math.max(0, Math.min(100, limit.window.remainingPercent))
+        Math.max(0, Math.min(100, limit.window.remainingPercent)),
       );
       const prev = this.data.lastSamples[seriesKey];
       const nextSample: QuotaHistorySample = {
@@ -119,7 +119,9 @@ export class QuotaHistoryStore {
       const prevResetMs = prev.resetsAt ? Date.parse(prev.resetsAt) : NaN;
       const windowExpired = Number.isFinite(prevResetMs) && nowMs >= prevResetMs - RESET_JITTER_MS;
       const crossedResetWindow =
-        (prev.resetsAt && nextSample.resetsAt && !sameResetWindow(prev.resetsAt, nextSample.resetsAt)) ||
+        (prev.resetsAt &&
+          nextSample.resetsAt &&
+          !sameResetWindow(prev.resetsAt, nextSample.resetsAt)) ||
         windowExpired;
 
       if (roundedRemaining !== prev.remainingPercent) {

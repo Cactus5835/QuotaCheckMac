@@ -2,10 +2,7 @@ import { execFile } from 'node:child_process';
 import { authSourceCategory } from '../../shared/i18n';
 import type { AccountSummary, QuotaLimit, QuotaSnapshot } from '../../shared/types';
 import { readLocalCopilotCredential } from '../auth/local-credentials';
-import {
-  classifyTransportError,
-  makeHttpFailure,
-} from '../network';
+import { classifyTransportError, makeHttpFailure } from '../network';
 import {
   executeWithAuthPriority,
   preserveFutureResetDates,
@@ -40,7 +37,7 @@ function parseCopilotResetIso(raw: unknown): string | undefined {
  */
 export function parseCopilotUserResponse(
   root: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): { snapshot?: QuotaSnapshot; planType?: string; login?: string } {
   const resetsAt = parseCopilotResetIso(root.quota_reset_date_utc ?? root.quota_reset_date);
   const snapshots = (root.quota_snapshots as Record<string, unknown> | undefined) ?? {};
@@ -127,7 +124,7 @@ export function parseCopilotUserResponse(
  */
 export function parseCopilotBillingCredits(
   root: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): QuotaSnapshot | undefined {
   const items = Array.isArray(root.usageItems)
     ? (root.usageItems as Array<Record<string, unknown>>)
@@ -144,7 +141,9 @@ export function parseCopilotBillingCredits(
 
   const usedTotal = Math.round(credits.reduce((a, b) => a + b, 0) * 1000) / 1000;
   const now = new Date(nowMs);
-  const nextMonthReset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0));
+  const nextMonthReset = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0),
+  );
 
   return {
     provider: 'copilot',
@@ -170,17 +169,32 @@ export function parseCopilotBillingCredits(
 function runGhApi(
   ghPath: string,
   apiPath: string,
-  env: NodeJS.ProcessEnv
-): Promise<{ ok: true; json: Record<string, unknown> } | { ok: false; status?: number; message: string }> {
+  env: NodeJS.ProcessEnv,
+): Promise<
+  { ok: true; json: Record<string, unknown> } | { ok: false; status?: number; message: string }
+> {
   return new Promise((resolve) => {
     execFile(
       ghPath,
-      ['api', '--hostname', 'github.com', apiPath, '-H', `X-GitHub-Api-Version: ${GITHUB_API_VERSION}`],
+      [
+        'api',
+        '--hostname',
+        'github.com',
+        apiPath,
+        '-H',
+        `X-GitHub-Api-Version: ${GITHUB_API_VERSION}`,
+      ],
       { env, timeout: 18_000 },
       (err, stdout, stderr) => {
         if (err) {
           const text = `${stderr || ''} ${err.message || ''}`;
-          const status = text.includes('401') ? 401 : text.includes('403') ? 403 : text.includes('429') ? 429 : undefined;
+          const status = text.includes('401')
+            ? 401
+            : text.includes('403')
+              ? 403
+              : text.includes('429')
+                ? 429
+                : undefined;
           return resolve({ ok: false, status, message: text.trim() || 'gh api failed' });
         }
         try {
@@ -189,7 +203,7 @@ function runGhApi(
         } catch {
           resolve({ ok: false, message: 'Failed to decode gh api output' });
         }
-      }
+      },
     );
   });
 }
@@ -198,7 +212,7 @@ async function fetchCopilotViaToken(
   ctx: ProviderContext,
   token: string,
   baseAccount: AccountSummary,
-  nowMs: number
+  nowMs: number,
 ): Promise<ProviderFetchResult> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -250,7 +264,11 @@ async function fetchCopilotViaToken(
       timeoutMs: 15_000,
     });
     if (userRes.status < 200 || userRes.status >= 300) {
-      return { ok: false, failure: makeHttpFailure(userRes.status, userRes.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(userRes.status, userRes.bodyText),
+        account: baseAccount,
+      };
     }
     const userJson = JSON.parse(userRes.bodyText) as Record<string, unknown>;
     const login = typeof userJson.login === 'string' ? userJson.login : '';
@@ -271,7 +289,11 @@ async function fetchCopilotViaToken(
       timeoutMs: 15_000,
     });
     if (billingRes.status < 200 || billingRes.status >= 300) {
-      return { ok: false, failure: makeHttpFailure(billingRes.status, billingRes.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(billingRes.status, billingRes.bodyText),
+        account: baseAccount,
+      };
     }
     const billingJson = JSON.parse(billingRes.bodyText) as Record<string, unknown>;
     const fallbackSnap = parseCopilotBillingCredits(billingJson, nowMs);
@@ -280,7 +302,8 @@ async function fetchCopilotViaToken(
         ok: false,
         failure: {
           code: 'decode',
-          message: 'No Copilot quota snapshots or monthly AI credit usage available for this account',
+          message:
+            'No Copilot quota snapshots or monthly AI credit usage available for this account',
         },
         account: { ...baseAccount, email: login, accountId: login },
       };
@@ -308,7 +331,7 @@ async function fetchCopilotViaGhCli(
   ctx: ProviderContext,
   ghPath: string,
   baseAccount: AccountSummary,
-  nowMs: number
+  nowMs: number,
 ): Promise<ProviderFetchResult> {
   const env = ctx.envOptions?.env ?? process.env;
 
@@ -332,7 +355,12 @@ async function fetchCopilotViaGhCli(
   } else if (primary.status === 429) {
     return {
       ok: false,
-      failure: { code: 'http', httpStatus: 429, rateLimited: true, message: 'HTTP 429 rate limited' },
+      failure: {
+        code: 'http',
+        httpStatus: 429,
+        rateLimited: true,
+        message: 'HTTP 429 rate limited',
+      },
       account: baseAccount,
     };
   }
@@ -384,7 +412,7 @@ async function fetchCopilotViaGhCli(
   const billingCall = await runGhApi(
     ghPath,
     `users/${encodeURIComponent(login)}/settings/billing/ai_credit/usage?year=${now.getUTCFullYear()}&month=${now.getUTCMonth() + 1}`,
-    env
+    env,
   );
   if (billingCall.ok) {
     const snap = parseCopilotBillingCredits(billingCall.json, nowMs);
@@ -402,7 +430,8 @@ async function fetchCopilotViaGhCli(
     ok: false,
     failure: {
       code: 'decode',
-      message: 'Unable to read Copilot quota from gh CLI. Check Plan permission or sign in via OAuth.',
+      message:
+        'Unable to read Copilot quota from gh CLI. Check Plan permission or sign in via OAuth.',
     },
     account: { ...baseAccount, email: login || baseAccount.email },
   };
@@ -436,7 +465,10 @@ export const copilotProvider: ProviderAdapter = {
       hasAppAuth: Boolean(oauth || manual),
       tryLocal: async () => {
         if (!local) {
-          return { ok: false, failure: { code: 'missingToken', message: 'Local gh credentials not found' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'Local gh credentials not found' },
+          };
         }
         const baseAccount: AccountSummary = {
           email: local.username,
@@ -469,7 +501,7 @@ export const copilotProvider: ProviderAdapter = {
               sourceCategory: 'oauth',
               sourceDetail: 'GitHub OAuth',
             },
-            nowMs
+            nowMs,
           );
         }
         if (manual) {
@@ -477,10 +509,13 @@ export const copilotProvider: ProviderAdapter = {
             ctx,
             manual.value,
             { source: 'manual-key', sourceCategory: 'manual', sourceDetail: 'GitHub Token' },
-            nowMs
+            nowMs,
           );
         }
-        return { ok: false, failure: { code: 'missingToken', message: 'GitHub OAuth not configured' } };
+        return {
+          ok: false,
+          failure: { code: 'missingToken', message: 'GitHub OAuth not configured' },
+        };
       },
     });
   },

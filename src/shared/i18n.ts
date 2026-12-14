@@ -1,4 +1,10 @@
-import type { AuthMode, AuthSource, AuthSourceCategory, LanguageMode, ResolvedLanguage } from './types';
+import type {
+  AuthMode,
+  AuthSource,
+  AuthSourceCategory,
+  LanguageMode,
+  ResolvedLanguage,
+} from './types';
 
 export function resolveLanguage(mode: LanguageMode, systemLocale?: string): ResolvedLanguage {
   if (mode === 'zh' || mode === 'en') return mode;
@@ -13,7 +19,7 @@ export function tr(lang: ResolvedLanguage, en: string, zh: string): string {
 export function formatRelativeAge(
   timestampMs: number | undefined,
   lang: ResolvedLanguage,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): string {
   if (!timestampMs || !Number.isFinite(timestampMs)) {
     return tr(lang, 'waiting…', '等待数据…');
@@ -32,7 +38,7 @@ export function formatRelativeAge(
 export function formatResetCountdown(
   resetsAtIso: string | undefined,
   lang: ResolvedLanguage,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): string {
   if (!resetsAtIso) return '—';
   const targetMs = Date.parse(resetsAtIso);
@@ -85,10 +91,7 @@ export function authSourceCategory(source: AuthSource): AuthSourceCategory {
   }
 }
 
-export function authSourceBadgeLabel(
-  category: AuthSourceCategory,
-  lang: ResolvedLanguage
-): string {
+export function authSourceBadgeLabel(category: AuthSourceCategory, lang: ResolvedLanguage): string {
   switch (category) {
     case 'local':
       return tr(lang, 'Local', '本地');

@@ -19,7 +19,7 @@ export interface HttpResponseResult {
 
 export type FetchLike = (
   input: string,
-  init?: RequestInit
+  init?: RequestInit,
 ) => Promise<{
   status: number;
   redirected?: boolean;
@@ -35,8 +35,15 @@ export function looksLikeInterceptedHtml(bodyText: string): boolean {
 }
 
 export function classifyTransportError(error: unknown): NetworkFailureKind {
-  const msg = String(error instanceof Error ? `${error.name}: ${error.message}` : error).toLowerCase();
-  if (msg.includes('abort') || msg.includes('timed out') || msg.includes('etimedout') || msg.includes('err_timed_out')) {
+  const msg = String(
+    error instanceof Error ? `${error.name}: ${error.message}` : error,
+  ).toLowerCase();
+  if (
+    msg.includes('abort') ||
+    msg.includes('timed out') ||
+    msg.includes('etimedout') ||
+    msg.includes('err_timed_out')
+  ) {
     return 'timedOut';
   }
   if (

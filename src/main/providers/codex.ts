@@ -15,11 +15,7 @@ import {
   type LocalCodexCredential,
 } from '../auth/local-credentials';
 import { refreshOpenAIOAuthToken } from '../auth/oauth-flows';
-import {
-  classifyTransportError,
-  makeHttpFailure,
-  type UnifiedNetworkClient,
-} from '../network';
+import { classifyTransportError, makeHttpFailure, type UnifiedNetworkClient } from '../network';
 import { atomicWriteFile } from '../storage/atomic-fs';
 import type { StoredOAuthCredential } from '../storage/oauth-vault';
 import {
@@ -65,7 +61,10 @@ export function formatCodexPlanName(raw?: string): string | undefined {
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
-function classifyCodexWindowKind(windowSeconds?: number, fallback: QuotaLimitKind = 'unknown'): QuotaLimitKind {
+function classifyCodexWindowKind(
+  windowSeconds?: number,
+  fallback: QuotaLimitKind = 'unknown',
+): QuotaLimitKind {
   if (windowSeconds === 5 * 3600) return 'fiveHour';
   if (windowSeconds === 7 * 86400) return 'weekly';
   return fallback;
@@ -80,7 +79,10 @@ function parseCodexWindow(dict: unknown, nowMs: number): QuotaWindow | undefined
   if (typeof obj.reset_at === 'number' && Number.isFinite(obj.reset_at)) {
     const ms = obj.reset_at > 1e12 ? obj.reset_at : obj.reset_at * 1000;
     resetsAt = new Date(ms).toISOString();
-  } else if (typeof obj.reset_after_seconds === 'number' && Number.isFinite(obj.reset_after_seconds)) {
+  } else if (
+    typeof obj.reset_after_seconds === 'number' &&
+    Number.isFinite(obj.reset_after_seconds)
+  ) {
     resetsAt = new Date(nowMs + obj.reset_after_seconds * 1000).toISOString();
   }
   const windowSeconds =
@@ -98,23 +100,33 @@ function parseCodexWindow(dict: unknown, nowMs: number): QuotaWindow | undefined
 
 export function parseCodexResponse(
   root: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): {
   snapshot: QuotaSnapshot;
   email?: string;
   accountId?: string;
   planType?: string;
 } {
-  const planType = formatCodexPlanName(typeof root.plan_type === 'string' ? root.plan_type : undefined);
+  const planType = formatCodexPlanName(
+    typeof root.plan_type === 'string' ? root.plan_type : undefined,
+  );
   const rate = (root.rate_limit as Record<string, unknown> | undefined) ?? {};
   const primaryWin = parseCodexWindow(rate.primary_window, nowMs);
   const secondaryWin = parseCodexWindow(rate.secondary_window, nowMs);
 
-  const makeLimit = (win: QuotaWindow | undefined, fallbackKind: QuotaLimitKind): QuotaLimit | undefined => {
+  const makeLimit = (
+    win: QuotaWindow | undefined,
+    fallbackKind: QuotaLimitKind,
+  ): QuotaLimit | undefined => {
     if (!win) return undefined;
     const kind = classifyCodexWindowKind(win.windowSeconds, fallbackKind);
     return {
-      id: kind === 'fiveHour' ? 'five-hour' : kind === 'weekly' ? 'weekly' : `codex-${win.windowSeconds ?? 'primary'}`,
+      id:
+        kind === 'fiveHour'
+          ? 'five-hour'
+          : kind === 'weekly'
+            ? 'weekly'
+            : `codex-${win.windowSeconds ?? 'primary'}`,
       kind,
       displayName: kind === 'fiveHour' ? '5HOUR' : kind === 'weekly' ? 'WEEKLY' : 'CURRENT',
       window: win,
@@ -150,7 +162,7 @@ export function parseCodexResponse(
 async function fetchViaCodexAppServer(
   cliPath: string,
   env: NodeJS.ProcessEnv,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): Promise<QuotaSnapshot | undefined> {
   return new Promise((resolve) => {
     const child = spawn(cliPath, ['app-server'], {
@@ -196,22 +208,29 @@ async function fetchViaCodexAppServer(
           } else if (msg.id === 2) {
             const result = msg.result as Record<string, unknown> | undefined;
             if (!result) return finish(undefined);
-            const groups =
-              (result.rateLimitsByLimitId as Record<string, Record<string, unknown>> | undefined) ??
-              { codex: (result.rateLimits as Record<string, unknown>) ?? {} };
+            const groups = (result.rateLimitsByLimitId as
+              Record<string, Record<string, unknown>> | undefined) ?? {
+              codex: (result.rateLimits as Record<string, unknown>) ?? {},
+            };
             const codexGroup = groups.codex ?? Object.values(groups)[0];
             if (!codexGroup) return finish(undefined);
 
-            const convertSlot = (slot: unknown, fallbackKind: QuotaLimitKind): QuotaLimit | undefined => {
+            const convertSlot = (
+              slot: unknown,
+              fallbackKind: QuotaLimitKind,
+            ): QuotaLimit | undefined => {
               if (!slot || typeof slot !== 'object') return undefined;
               const s = slot as Record<string, unknown>;
               if (typeof s.usedPercent !== 'number') return undefined;
-              const mins = typeof s.windowDurationMins === 'number' ? s.windowDurationMins : undefined;
+              const mins =
+                typeof s.windowDurationMins === 'number' ? s.windowDurationMins : undefined;
               const windowSeconds = mins ? Math.round(mins * 60) : undefined;
               const kind = classifyCodexWindowKind(windowSeconds, fallbackKind);
               let resetsAt: string | undefined;
               if (typeof s.resetsAt === 'number') {
-                resetsAt = new Date(s.resetsAt > 1e12 ? s.resetsAt : s.resetsAt * 1000).toISOString();
+                resetsAt = new Date(
+                  s.resetsAt > 1e12 ? s.resetsAt : s.resetsAt * 1000,
+                ).toISOString();
               } else if (typeof s.resetsAt === 'string') {
                 resetsAt = s.resetsAt;
               }
@@ -219,7 +238,8 @@ async function fetchViaCodexAppServer(
               return {
                 id: kind === 'fiveHour' ? 'five-hour' : kind === 'weekly' ? 'weekly' : 'codex-slot',
                 kind,
-                displayName: kind === 'fiveHour' ? '5HOUR' : kind === 'weekly' ? 'WEEKLY' : 'CURRENT',
+                displayName:
+                  kind === 'fiveHour' ? '5HOUR' : kind === 'weekly' ? 'WEEKLY' : 'CURRENT',
                 window: {
                   usedPercent,
                   remainingPercent: Math.max(0, Math.min(100, 100 - usedPercent)),
@@ -264,7 +284,7 @@ async function fetchViaCodexAppServer(
 async function ensureFreshLocalCodexToken(
   network: UnifiedNetworkClient,
   cred: LocalCodexCredential,
-  nowMs: number
+  nowMs: number,
 ): Promise<string> {
   if (cred.isPersonalAccessToken || !isJwtExpired(cred.accessToken, 300, nowMs)) {
     return cred.accessToken;
@@ -283,7 +303,9 @@ async function ensureFreshLocalCodexToken(
       const diskTokens = (diskRoot.tokens as Record<string, unknown> | undefined) ?? {};
       const diskAccess = typeof diskTokens.access_token === 'string' ? diskTokens.access_token : '';
       const diskRefresh =
-        typeof diskTokens.refresh_token === 'string' ? diskTokens.refresh_token : cred.refreshToken!;
+        typeof diskTokens.refresh_token === 'string'
+          ? diskTokens.refresh_token
+          : cred.refreshToken!;
 
       if (diskAccess && !isJwtExpired(diskAccess, 300, nowMs)) {
         return diskAccess;
@@ -319,7 +341,7 @@ async function ensureFreshLocalCodexToken(
 async function ensureFreshVaultCodexToken(
   ctx: ProviderContext,
   cred: StoredOAuthCredential,
-  nowMs: number
+  nowMs: number,
 ): Promise<StoredOAuthCredential> {
   if (!isJwtExpired(cred.accessToken, 300, nowMs) || !cred.refreshToken) {
     return cred;
@@ -343,7 +365,7 @@ async function fetchCodexUsageHttp(
   accessToken: string,
   accountId: string | undefined,
   baseAccount: AccountSummary,
-  nowMs: number
+  nowMs: number,
 ): Promise<ProviderFetchResult> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,
@@ -362,7 +384,11 @@ async function fetchCodexUsageHttp(
       timeoutMs: 20_000,
     });
     if (res.status < 200 || res.status >= 300) {
-      return { ok: false, failure: makeHttpFailure(res.status, res.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(res.status, res.bodyText),
+        account: baseAccount,
+      };
     }
     const json = JSON.parse(res.bodyText) as Record<string, unknown>;
     const parsed = parseCodexResponse(json, nowMs);
@@ -433,7 +459,7 @@ export const codexProvider: ProviderAdapter = {
               token,
               local.isPersonalAccessToken ? undefined : local.accountId,
               baseAccount,
-              nowMs
+              nowMs,
             );
           } catch (err) {
             return {
@@ -465,10 +491,17 @@ export const codexProvider: ProviderAdapter = {
           }
           return {
             ok: false,
-            failure: { code: 'credentialsExpired', authFailure: true, message: 'Codex CLI not signed in' },
+            failure: {
+              code: 'credentialsExpired',
+              authFailure: true,
+              message: 'Codex CLI not signed in',
+            },
           };
         }
-        return { ok: false, failure: { code: 'missingToken', message: 'Codex local credential missing' } };
+        return {
+          ok: false,
+          failure: { code: 'missingToken', message: 'Codex local credential missing' },
+        };
       },
       tryAppAuth: async () => {
         if (oauth) {
@@ -482,7 +515,13 @@ export const codexProvider: ProviderAdapter = {
           };
           try {
             const fresh = await ensureFreshVaultCodexToken(ctx, oauth, nowMs);
-            return await fetchCodexUsageHttp(ctx, fresh.accessToken, fresh.accountId, baseAccount, nowMs);
+            return await fetchCodexUsageHttp(
+              ctx,
+              fresh.accessToken,
+              fresh.accountId,
+              baseAccount,
+              nowMs,
+            );
           } catch (err) {
             return {
               ok: false,
@@ -503,7 +542,10 @@ export const codexProvider: ProviderAdapter = {
           };
           return fetchCodexUsageHttp(ctx, manual.value, undefined, baseAccount, nowMs);
         }
-        return { ok: false, failure: { code: 'missingToken', message: 'Codex OAuth not configured' } };
+        return {
+          ok: false,
+          failure: { code: 'missingToken', message: 'Codex OAuth not configured' },
+        };
       },
     });
   },

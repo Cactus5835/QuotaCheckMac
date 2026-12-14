@@ -2,10 +2,7 @@ import { execFile } from 'node:child_process';
 import { authSourceCategory } from '../../shared/i18n';
 import type { AccountSummary, QuotaLimit, QuotaSnapshot } from '../../shared/types';
 import { readLocalCommandCodeCredential } from '../auth/local-credentials';
-import {
-  classifyTransportError,
-  makeHttpFailure,
-} from '../network';
+import { classifyTransportError, makeHttpFailure } from '../network';
 import {
   executeWithAuthPriority,
   preserveFutureResetDates,
@@ -53,25 +50,24 @@ function formatPlanId(raw: unknown): string | undefined {
 export function parseCommandCodeResponse(
   creditsRoot: Record<string, unknown>,
   subscriptionsRoot?: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): { snapshot: QuotaSnapshot; planType?: string } {
-  const subsData = (subscriptionsRoot?.data as Record<string, unknown> | undefined) ?? subscriptionsRoot;
+  const subsData =
+    (subscriptionsRoot?.data as Record<string, unknown> | undefined) ?? subscriptionsRoot;
   const planType = formatPlanId(subsData?.planId);
 
   const windowLimits = creditsRoot.windowLimits as Record<string, unknown> | undefined;
   const fiveHourDict = (windowLimits?.fiveHour ?? creditsRoot.fiveHour) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const weeklyDict = (windowLimits?.weekly ?? creditsRoot.weekly) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
 
   const parseWin = (
     dict: Record<string, unknown> | undefined,
     id: string,
     displayName: string,
     kind: QuotaLimit['kind'],
-    windowSeconds: number
+    windowSeconds: number,
   ): QuotaLimit | undefined => {
     if (!dict) return undefined;
     const cap = parseNum(dict.cap);
@@ -139,7 +135,7 @@ export function parseCommandCodeResponse(
 async function fetchViaCmdCli(
   cliPath: string,
   env: NodeJS.ProcessEnv,
-  nowMs: number
+  nowMs: number,
 ): Promise<QuotaSnapshot | undefined> {
   return new Promise((resolve) => {
     execFile(cliPath, ['status', '--json'], { env, timeout: 15_000 }, (err, stdout) => {
@@ -163,7 +159,7 @@ async function fetchCommandCodeHttp(
   ctx: ProviderContext,
   apiKey: string,
   baseAccount: AccountSummary,
-  nowMs: number
+  nowMs: number,
 ): Promise<ProviderFetchResult> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${apiKey}`,
@@ -179,7 +175,11 @@ async function fetchCommandCodeHttp(
       timeoutMs: 12_000,
     });
     if (whoamiRes.status < 200 || whoamiRes.status >= 300) {
-      return { ok: false, failure: makeHttpFailure(whoamiRes.status, whoamiRes.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(whoamiRes.status, whoamiRes.bodyText),
+        account: baseAccount,
+      };
     }
 
     const whoamiJson = JSON.parse(whoamiRes.bodyText) as Record<string, unknown>;
@@ -207,7 +207,11 @@ async function fetchCommandCodeHttp(
     ]);
 
     if (creditsRes.status < 200 || creditsRes.status >= 300) {
-      return { ok: false, failure: makeHttpFailure(creditsRes.status, creditsRes.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(creditsRes.status, creditsRes.bodyText),
+        account: baseAccount,
+      };
     }
 
     const creditsJson = JSON.parse(creditsRes.bodyText) as Record<string, unknown>;
@@ -230,7 +234,9 @@ async function fetchCommandCodeHttp(
       accountId: orgId ?? login ?? email,
       planType: parsed.planType,
     };
-    const accountKey = orgId ? `org:${orgId}:${login ?? email ?? 'user'}` : login || email || 'commandcode';
+    const accountKey = orgId
+      ? `org:${orgId}:${login ?? email ?? 'user'}`
+      : login || email || 'commandcode';
     return { ok: true, snapshot, account, accountKey };
   } catch (err) {
     return {
@@ -270,7 +276,10 @@ export const commandCodeProvider: ProviderAdapter = {
       hasAppAuth: Boolean(manual),
       tryLocal: async () => {
         if (!local) {
-          return { ok: false, failure: { code: 'missingToken', message: 'Command Code credentials not found' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'Command Code credentials not found' },
+          };
         }
         const baseAccount: AccountSummary = {
           source: local.source,
@@ -300,13 +309,16 @@ export const commandCodeProvider: ProviderAdapter = {
       },
       tryAppAuth: async () => {
         if (!manual) {
-          return { ok: false, failure: { code: 'missingToken', message: 'Manual API key not configured' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'Manual API key not configured' },
+          };
         }
         return fetchCommandCodeHttp(
           ctx,
           manual.value,
           { source: 'manual-key', sourceCategory: 'manual', sourceDetail: 'API Key' },
-          nowMs
+          nowMs,
         );
       },
     });

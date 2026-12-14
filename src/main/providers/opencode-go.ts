@@ -32,7 +32,7 @@ function parseDateIso(value: unknown): string | undefined {
 
 export function parseOpenCodeGoResponse(
   root: Record<string, unknown>,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): QuotaSnapshot | undefined {
   const usage = root.usage as Record<string, unknown> | undefined;
   if (!usage || typeof usage !== 'object') return undefined;
@@ -42,7 +42,7 @@ export function parseOpenCodeGoResponse(
     id: string,
     displayName: string,
     kind: QuotaLimit['kind'],
-    windowSeconds: number
+    windowSeconds: number,
   ): QuotaLimit | undefined => {
     if (!raw || typeof raw !== 'object') return undefined;
     const dict = raw as Record<string, unknown>;
@@ -87,7 +87,7 @@ async function fetchOpenCodeGoHttp(
   ctx: ProviderContext,
   apiKey: string,
   baseAccount: AccountSummary,
-  nowMs: number
+  nowMs: number,
 ): Promise<ProviderFetchResult> {
   try {
     const res = await ctx.network.request({
@@ -114,7 +114,11 @@ async function fetchOpenCodeGoHttp(
           account: baseAccount,
         };
       }
-      return { ok: false, failure: makeHttpFailure(res.status, res.bodyText), account: baseAccount };
+      return {
+        ok: false,
+        failure: makeHttpFailure(res.status, res.bodyText),
+        account: baseAccount,
+      };
     }
 
     const json = JSON.parse(res.bodyText) as Record<string, unknown>;
@@ -173,7 +177,10 @@ export const opencodeGoProvider: ProviderAdapter = {
       hasAppAuth: Boolean(manual),
       tryLocal: async () => {
         if (!local) {
-          return { ok: false, failure: { code: 'missingToken', message: 'OpenCode Go key not found locally' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'OpenCode Go key not found locally' },
+          };
         }
         return fetchOpenCodeGoHttp(
           ctx,
@@ -183,18 +190,21 @@ export const opencodeGoProvider: ProviderAdapter = {
             sourceCategory: authSourceCategory(local.source),
             sourceDetail: local.sourceDetail,
           },
-          nowMs
+          nowMs,
         );
       },
       tryAppAuth: async () => {
         if (!manual) {
-          return { ok: false, failure: { code: 'missingToken', message: 'Manual OpenCode Go API key not configured' } };
+          return {
+            ok: false,
+            failure: { code: 'missingToken', message: 'Manual OpenCode Go API key not configured' },
+          };
         }
         return fetchOpenCodeGoHttp(
           ctx,
           manual.value,
           { source: 'manual-key', sourceCategory: 'manual', sourceDetail: 'API Key' },
-          nowMs
+          nowMs,
         );
       },
     });

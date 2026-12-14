@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-electron/
+release/
+out/
+coverage/
+.vite/
+.cache/
+package-lock.json

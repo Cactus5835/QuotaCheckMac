@@ -204,7 +204,7 @@ export class TrayManager {
         return `${desc.shortTitle} ${pct}`;
       });
     this.tray.setToolTip(
-      summaryParts.length > 0 ? `QuotaCheck — ${summaryParts.join(' · ')}` : 'QuotaCheck'
+      summaryParts.length > 0 ? `QuotaCheck — ${summaryParts.join(' · ')}` : 'QuotaCheck',
     );
 
     // Update right-click context menu (note: on macOS left-click opens Popover, right-click opens menu)
@@ -268,7 +268,7 @@ export class TrayManager {
   async rasterizeMacBadge(
     visibleProviders: ProviderId[],
     snapshots: Partial<Record<ProviderId, QuotaSnapshot>>,
-    windowChoice: MenuBarWindowChoice
+    windowChoice: MenuBarWindowChoice,
   ): Promise<RasterizedBadgeMetrics> {
     this.ensureRasterizer();
     await this.rasterizerReady;
@@ -278,12 +278,12 @@ export class TrayManager {
 
     const segments = collectMenuBarSegments(visibleProviders, snapshots, windowChoice);
     const missingTexts = Array.from(
-      new Set(segments.map((s) => s.text).filter((t) => !this.measuredTextWidths.has(t)))
+      new Set(segments.map((s) => s.text).filter((t) => !this.measuredTextWidths.has(t))),
     );
 
     if (missingTexts.length > 0) {
       const newlyMeasured = (await this.rasterizer.webContents.executeJavaScript(
-        `window.measureSvgTexts(${JSON.stringify(missingTexts)}, ${JSON.stringify(MENUBAR_FONT_FAMILY)}, ${MENUBAR_FONT_SIZE}, ${MENUBAR_FONT_WEIGHT})`
+        `window.measureSvgTexts(${JSON.stringify(missingTexts)}, ${JSON.stringify(MENUBAR_FONT_FAMILY)}, ${MENUBAR_FONT_SIZE}, ${MENUBAR_FONT_WEIGHT})`,
       )) as Record<string, number>;
       for (const [text, w] of Object.entries(newlyMeasured)) {
         if (typeof w === 'number' && Number.isFinite(w) && w > 0) {
@@ -296,11 +296,11 @@ export class TrayManager {
       visibleProviders,
       snapshots,
       windowChoice,
-      this.measuredTextWidths
+      this.measuredTextWidths,
     );
     const scale = 2;
     const rendered = (await this.rasterizer.webContents.executeJavaScript(
-      `window.renderSvgToPng(${JSON.stringify(badge.svg)}, ${badge.width}, ${badge.height}, ${scale})`
+      `window.renderSvgToPng(${JSON.stringify(badge.svg)}, ${badge.width}, ${badge.height}, ${scale})`,
     )) as {
       dataUrl: string;
       pixelWidth: number;
@@ -354,7 +354,7 @@ export class TrayManager {
   private async renderToMacStatusBar(
     visibleProviders: ProviderId[],
     snapshots: Partial<Record<ProviderId, QuotaSnapshot>>,
-    windowChoice: MenuBarWindowChoice
+    windowChoice: MenuBarWindowChoice,
   ): Promise<void> {
     const seq = ++this.renderSeq;
     try {
@@ -386,10 +386,13 @@ export class TrayManager {
 
       const scale = 2;
       const rendered = (await this.rasterizer.webContents.executeJavaScript(
-        `window.renderSvgToPng(${JSON.stringify(svg)}, ${width}, ${height}, ${scale})`
+        `window.renderSvgToPng(${JSON.stringify(svg)}, ${width}, ${height}, ${scale})`,
       )) as { dataUrl: string };
       if (!this.tray || this.tray.isDestroyed() || seq !== this.renderSeq) return;
-      const pngBuffer = Buffer.from(rendered.dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
+      const pngBuffer = Buffer.from(
+        rendered.dataUrl.replace(/^data:image\/png;base64,/, ''),
+        'base64',
+      );
       const img = nativeImage.createEmpty();
       img.addRepresentation({ scaleFactor: scale, width, height, buffer: pngBuffer });
       this.tray.setImage(img);
@@ -402,7 +405,7 @@ export class TrayManager {
     const paths = APP_PLACEHOLDER_LOGO.paths
       .map(
         (p) =>
-          `<path d="${p.d}" fill="${fill}"${p.fillRule ? ` fill-rule="${p.fillRule}" clip-rule="${p.fillRule}"` : ''}/>`
+          `<path d="${p.d}" fill="${fill}"${p.fillRule ? ` fill-rule="${p.fillRule}" clip-rule="${p.fillRule}"` : ''}/>`,
       )
       .join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="${APP_PLACEHOLDER_LOGO.viewBox}">${paths}</svg>`;
@@ -412,7 +415,7 @@ export class TrayManager {
     // 1x1 transparent PNG bootstrap placeholder replaced immediately once rasterizer finishes
     const emptyPng = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAABYAAAAWCAYAAADEtGw7AAAAFUlEQVR42mNgGAWjYBSMglEwCogHAATYAAGvA2sVAAAAAElFTkSuQmCC',
-      'base64'
+      'base64',
     );
     const img = nativeImage.createFromBuffer(emptyPng, { width: 22, height: 22 });
     if (process.platform === 'darwin') {

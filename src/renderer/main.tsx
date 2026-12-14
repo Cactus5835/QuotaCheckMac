@@ -34,5 +34,5 @@ const RootApp: React.FC = () => {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <RootApp />
-  </React.StrictMode>
+  </React.StrictMode>,
 );

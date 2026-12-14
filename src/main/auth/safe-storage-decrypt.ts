@@ -44,11 +44,15 @@ function unprotectWindowsDpapi(cipherBuf: Buffer): Buffer | undefined {
       '$u = [System.Security.Cryptography.ProtectedData]::Unprotect($b, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser);',
       '[Convert]::ToBase64String($u)',
     ].join(' ');
-    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      encoding: 'utf8',
-      timeout: 6000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    const out = execFileSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        encoding: 'utf8',
+        timeout: 6000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    ).trim();
     return out ? Buffer.from(out, 'base64') : undefined;
   } catch {
     return undefined;
@@ -101,7 +105,7 @@ export function decryptElectronSafeStorageBlob(
     macService: string;
     macAccount?: string;
     linuxApplication?: string;
-  }
+  },
 ): string | undefined {
   let raw: Buffer;
   try {
@@ -134,7 +138,7 @@ export function decryptElectronSafeStorageBlob(
     const refreshedKey = getDerivedKey(
       options.macService,
       options.macAccount,
-      options.linuxApplication
+      options.linuxApplication,
     );
     return refreshedKey ? attemptDecrypt(refreshedKey) : undefined;
   }

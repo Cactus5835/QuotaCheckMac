@@ -25,7 +25,16 @@ export const OnboardingView: React.FC = () => {
       }}
     >
       {step === 0 ? (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
+          }}
+        >
           <div
             style={{
               width: 56,
@@ -48,7 +57,7 @@ export const OnboardingView: React.FC = () => {
             {tr(
               lang,
               'Monitor real-time AI subscription quotas across macOS, Windows, and Linux. Automatically prefers local CLI credentials with seamless in-app OAuth fallback.',
-              '跨平台实时监控 AI 订阅余额与重置倒计时。默认优先复用本机 CLI 登录凭据，同时支持应用内 OAuth 登录兜底。'
+              '跨平台实时监控 AI 订阅余额与重置倒计时。默认优先复用本机 CLI 登录凭据，同时支持应用内 OAuth 登录兜底。',
             )}
           </p>
         </div>
@@ -61,7 +70,7 @@ export const OnboardingView: React.FC = () => {
             {tr(
               lang,
               'Toggle the services you want to monitor. You can configure OAuth or API keys now or anytime in Settings.',
-              '勾选需要监控的服务；未检测到本地登录的服务可直接点 OAuth 登录或稍后在设置中配置。'
+              '勾选需要监控的服务；未检测到本地登录的服务可直接点 OAuth 登录或稍后在设置中配置。',
             )}
           </div>
 
@@ -123,7 +132,14 @@ export const OnboardingView: React.FC = () => {
                       }}
                     >
                       {flow.status === 'device-code' && flow.userCode && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
                           <code className="mono" style={{ fontWeight: 700, fontSize: 13 }}>
                             {flow.userCode}
                           </code>
@@ -159,7 +175,10 @@ export const OnboardingView: React.FC = () => {
                           <button
                             className="btn btn-sm btn-primary"
                             onClick={async () => {
-                              const res = await window.quotaCheck.submitOAuthCode(id, claudeCodeInput);
+                              const res = await window.quotaCheck.submitOAuthCode(
+                                id,
+                                claudeCodeInput,
+                              );
                               if (res.status === 'success') setClaudeCodeInput('');
                             }}
                           >
@@ -174,8 +193,17 @@ export const OnboardingView: React.FC = () => {
                         </div>
                       )}
                       {flow.status === 'pending' && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span>{flow.message || tr(lang, 'Waiting for browser sign-in…', '正在等待浏览器授权…')}</span>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <span>
+                            {flow.message ||
+                              tr(lang, 'Waiting for browser sign-in…', '正在等待浏览器授权…')}
+                          </span>
                           <button
                             className="btn btn-sm"
                             onClick={() => void window.quotaCheck.cancelOAuth(id)}
@@ -198,7 +226,14 @@ export const OnboardingView: React.FC = () => {
         </div>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 16 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          paddingTop: 16,
+        }}
+      >
         {step === 1 ? (
           <button className="btn" onClick={() => setStep(0)}>
             {tr(lang, 'Back', '上一步')}

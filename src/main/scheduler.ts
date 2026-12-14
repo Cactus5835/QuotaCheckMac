@@ -8,11 +8,15 @@ export const SERVICE_STATUS_INTERVAL_MS = 5 * 60 * 1000;
 
 export type RefreshGateDecision =
   | { allow: true }
-  | { allow: false; reason: 'inFlight' | 'backoff' | 'minInterval' | 'failureCooldown'; waitMs?: number };
+  | {
+      allow: false;
+      reason: 'inFlight' | 'backoff' | 'minInterval' | 'failureCooldown';
+      waitMs?: number;
+    };
 
 export function computeFailureCooldownMs(
   provider: ProviderId,
-  consecutiveFailures: number
+  consecutiveFailures: number,
 ): number {
   if (provider !== 'antigravity' || consecutiveFailures <= 0) {
     return 0;
@@ -26,7 +30,7 @@ export function decideRefreshGate(
   provider: ProviderId,
   state: ProviderRuntimeState,
   reason: RefreshReason,
-  nowMs = Date.now()
+  nowMs = Date.now(),
 ): RefreshGateDecision {
   if (state.inFlight) {
     return { allow: false, reason: 'inFlight' };
