@@ -36,7 +36,6 @@ export class SettingsStore {
     const next: AppSettings = {
       ...this.settings,
       ...patch,
-      proxy: patch.proxy ? { ...this.settings.proxy, ...patch.proxy } : this.settings.proxy,
       alerts: patch.alerts ? { ...this.settings.alerts, ...patch.alerts } : this.settings.alerts,
       cloudSync: patch.cloudSync
         ? this.mergeCloudSync(this.settings.cloudSync, patch.cloudSync)
@@ -114,17 +113,9 @@ export class SettingsStore {
 
   private loadFromDisk(): AppSettings {
     const defaults = createDefaultSettings();
-    const saved = readJsonSafe<Partial<AppSettings> & { privacyMode?: boolean }>(this.filePath);
+    const saved = readJsonSafe<Partial<AppSettings>>(this.filePath);
     if (!saved || typeof saved !== 'object') {
       return defaults;
-    }
-
-    if ('privacyMode' in saved) {
-      if (saved.privacyMode === true) {
-        saved.popoverShowsEmail = false;
-      }
-      delete saved.privacyMode;
-      atomicWriteJson(this.filePath, saved);
     }
 
     const providers = this.mergeProviders(defaults.providers, saved.providers ?? {});
@@ -141,10 +132,6 @@ export class SettingsStore {
       serviceOrder: normalizeServiceOrder(saved.serviceOrder),
       providers,
       refreshIntervalMinutes,
-      proxy: {
-        ...defaults.proxy,
-        ...(saved.proxy ?? {}),
-      },
       alerts: {
         ...defaults.alerts,
         ...(saved.alerts ?? {}),

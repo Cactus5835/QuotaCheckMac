@@ -231,7 +231,6 @@ async function ensureFreshVaultClaudeToken(
 
 /**
  * Fetches Claude quota + profile using the UNIFIED global network client.
- * (No dedicated Claude proxy or forced proxy restriction!)
  */
 async function fetchClaudeHttp(
   ctx: ProviderContext,

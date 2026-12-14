@@ -3,7 +3,6 @@ import { authSourceCategory } from '../../shared/i18n';
 import type { AccountSummary, QuotaLimit, QuotaSnapshot } from '../../shared/types';
 import { readLocalCopilotCredential } from '../auth/local-credentials';
 import {
-  buildSubprocessProxyEnv,
   classifyTransportError,
   makeHttpFailure,
 } from '../network';
@@ -311,21 +310,7 @@ async function fetchCopilotViaGhCli(
   baseAccount: AccountSummary,
   nowMs: number
 ): Promise<ProviderFetchResult> {
-  const env = buildSubprocessProxyEnv(
-    ctx.envOptions?.env ?? process.env,
-    ctx.network.getProxyResolution()
-  );
-  if (!env) {
-    return {
-      ok: false,
-      failure: {
-        code: 'network',
-        networkKind: 'proxyUnavailable',
-        message: 'Proxy configuration invalid',
-      },
-      account: baseAccount,
-    };
-  }
+  const env = ctx.envOptions?.env ?? process.env;
 
   const primary = await runGhApi(ghPath, 'copilot_internal/user', env);
   if (primary.ok) {

@@ -12,13 +12,11 @@ import type {
   CloudSyncActionResult,
   CloudSyncProviderId,
   DiagnosticLogEntry,
-  GlobalProxyConfig,
   MainTab,
   OAuthFlowState,
   ProviderDisplayConfig,
   ProviderId,
   ProviderRuntimeState,
-  ProxyResolution,
   QuotaFailure,
   QuotaSnapshot,
   ResolvedLanguage,
@@ -67,7 +65,6 @@ export interface AppStateHooks {
 
 export function formatFailureMessage(
   failure: QuotaFailure,
-  proxy: ProxyResolution,
   lang: ResolvedLanguage
 ): string {
   switch (failure.code) {
@@ -108,38 +105,18 @@ export function formatFailureMessage(
         case 'offline':
           return tr(lang, 'No network connection', '网络未连接');
         case 'cannotConnect':
-          if (proxy.kind === 'proxy') {
-            return tr(
-              lang,
-              `Can't reach service — check proxy ${proxy.address}`,
-              `连不上服务，请检查代理 ${proxy.address} 是否运行`
-            );
-          }
           return tr(
             lang,
-            "Can't reach service — check your network or proxy",
-            '连不上服务，请检查网络或代理'
+            "Can't reach service — check your network",
+            '连不上服务，请检查网络'
           );
         case 'timedOut':
-          if (proxy.kind === 'proxy') {
-            return tr(
-              lang,
-              `Connection timed out — check proxy ${proxy.address}`,
-              `连接超时，请检查代理 ${proxy.address}`
-            );
-          }
           return tr(lang, 'Connection timed out', '连接超时，请检查网络');
         case 'tls':
           return tr(
             lang,
-            'Secure connection failed — check proxy certificates',
-            '安全连接失败，请检查代理设置'
-          );
-        case 'proxyUnavailable':
-          return tr(
-            lang,
-            'Proxy config incomplete — check Settings → Data & Refresh',
-            '代理配置不完整或无效，请到「设置 → 数据与刷新」检查'
+            'Secure connection failed — check certificates',
+            '安全连接失败，请检查证书'
           );
         default:
           return tr(lang, 'Network connection failed', '网络连接失败');
@@ -149,8 +126,8 @@ export function formatFailureMessage(
       if (failure.intercepted) {
         return tr(
           lang,
-          'Request intercepted by proxy or gateway',
-          '请求被代理或网关拦截'
+          'Request intercepted by gateway',
+          '请求被网关拦截'
         );
       }
       if (failure.httpStatus === 429) {
@@ -216,7 +193,6 @@ export class AppStateController {
     this.network = new UnifiedNetworkClient();
 
     const settings = this.settingsStore.get();
-    this.network.setProxyConfig(settings.proxy);
 
     this.providers = {} as Record<ProviderId, ProviderRuntimeState>;
     for (const id of DEFAULT_SERVICE_ORDER) {
@@ -271,7 +247,7 @@ export class AppStateController {
         return result;
       },
       vault: this.vaultStore,
-      transport: cloudTransport ?? new ElectronCloudTransport(this.network, settings.proxy),
+      transport: cloudTransport ?? new ElectronCloudTransport(this.network),
       logger: this.logger,
       sendExpiryNotification: (title, body) =>
         this.hooks.sendNotification(title, body, { tab: 'settings', section: 'cloud' }),
@@ -454,7 +430,7 @@ export class AppStateController {
         if (result.account) {
           state.account = result.account;
         }
-        state.lastError = formatFailureMessage(failure, this.network.getProxyResolution(), lang);
+        state.lastError = formatFailureMessage(failure, lang);
         state.lastErrorCode = failure.code;
         state.lastErrorIsNetwork = failure.code === 'network';
         state.consecutiveFailures += 1;
@@ -508,14 +484,6 @@ export class AppStateController {
   updateSettings(patch: Partial<AppSettings>): AppSettings {
     const prev = this.settingsStore.get();
     const next = this.settingsStore.update(patch);
-
-    if (
-      patch.proxy &&
-      JSON.stringify(prev.proxy) !== JSON.stringify(next.proxy)
-    ) {
-      this.network.setProxyConfig(next.proxy);
-      void this.cloudSync.onProxyChanged(next.proxy);
-    }
 
     if (
       patch.cloudSync &&
@@ -628,10 +596,6 @@ export class AppStateController {
     }
   }
 
-  async testProxy(proxy: GlobalProxyConfig) {
-    return this.network.testProxy(proxy);
-  }
-
   async openCloudLogin(): Promise<{ ok: boolean; error?: string }> {
     const settings = this.settingsStore.get();
     const urlInfo = normalizeCloudBaseUrl(settings.cloudSync.baseUrl);
@@ -720,7 +684,6 @@ export class AppStateController {
     const cloud = this.cloudSync.getState();
     return this.logger.formatReport([
       `EnabledProviders: ${settings.serviceOrder.filter((id) => settings.providers[id]?.enabled).join(', ')}`,
-      `ProxyMode: ${settings.proxy.mode}`,
       `RefreshInterval: ${settings.refreshIntervalMinutes}m`,
       `CloudSync: enabled=${settings.cloudSync.enabled}, status=${cloud.authStatus}, source=${cloud.authSource}`,
     ]);

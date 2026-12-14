@@ -3,7 +3,6 @@ import { authSourceCategory } from '../../shared/i18n';
 import type { AccountSummary, QuotaLimit, QuotaSnapshot } from '../../shared/types';
 import { readLocalCommandCodeCredential } from '../auth/local-credentials';
 import {
-  buildSubprocessProxyEnv,
   classifyTransportError,
   makeHttpFailure,
 } from '../network';
@@ -282,21 +281,7 @@ export const commandCodeProvider: ProviderAdapter = {
           return fetchCommandCodeHttp(ctx, local.apiKey, baseAccount, nowMs);
         }
         if (local.cliPath) {
-          const env = buildSubprocessProxyEnv(
-            ctx.envOptions?.env ?? process.env,
-            ctx.network.getProxyResolution()
-          );
-          if (!env) {
-            return {
-              ok: false,
-              failure: {
-                code: 'network',
-                networkKind: 'proxyUnavailable',
-                message: 'Proxy configuration invalid',
-              },
-              account: baseAccount,
-            };
-          }
+          const env = ctx.envOptions?.env ?? process.env;
           const cliSnap = await fetchViaCmdCli(local.cliPath, env, nowMs);
           if (cliSnap) {
             return {

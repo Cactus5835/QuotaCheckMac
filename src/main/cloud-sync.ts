@@ -15,7 +15,6 @@ import type {
   CloudSyncProviderId,
   CloudSyncRuntimeState,
   CloudSyncSettings,
-  GlobalProxyConfig,
   ProviderId,
   QuotaSnapshot,
   ResolvedLanguage,
@@ -23,7 +22,6 @@ import type {
 import {
   classifyTransportError,
   looksLikeInterceptedHtml,
-  resolveGlobalProxy,
   type UnifiedNetworkClient,
 } from './network';
 import type { DiagnosticLogger } from './storage/diagnostics';
@@ -53,7 +51,6 @@ export interface CloudHttpResponse {
 
 export interface CloudTransport {
   requestWithCookie(req: CloudHttpRequest, cookie: string): Promise<CloudHttpResponse>;
-  applyProxyConfig(proxy: GlobalProxyConfig): Promise<void>;
 }
 
 export function sanitizeCloudCookieInput(
@@ -81,14 +78,11 @@ function getElectronModule(): typeof import('electron') | undefined {
 
 export class ElectronCloudTransport implements CloudTransport {
   private readonly fallbackNetwork: UnifiedNetworkClient;
-  private proxyConfig: GlobalProxyConfig;
   private cookieSession?: Electron.Session;
-  private appliedProxyKey = '';
   private hookInstalled = false;
 
-  constructor(fallbackNetwork: UnifiedNetworkClient, initialProxy: GlobalProxyConfig) {
+  constructor(fallbackNetwork: UnifiedNetworkClient) {
     this.fallbackNetwork = fallbackNetwork;
-    this.proxyConfig = { ...initialProxy };
   }
 
   private getOrCreateCookieSession(): Electron.Session | undefined {
@@ -137,40 +131,9 @@ export class ElectronCloudTransport implements CloudTransport {
     });
   }
 
-  private async syncSessionProxy(sess: Electron.Session): Promise<void> {
-    const resolution = resolveGlobalProxy(this.proxyConfig);
-    if (resolution.kind === 'unavailable') {
-      throw new Error(`ProxyUnavailable:${resolution.reason}`);
-    }
-    const key = resolution.kind === 'proxy' ? `proxy:${resolution.url}` : 'system';
-    if (this.appliedProxyKey === key) return;
-
-    if (resolution.kind === 'proxy') {
-      await sess.setProxy({
-        mode: 'fixed_servers',
-        proxyRules: resolution.url,
-        proxyBypassRules: '<local>',
-      });
-    } else {
-      await sess.setProxy({ mode: 'system' });
-    }
-    this.appliedProxyKey = key;
-  }
-
-  async applyProxyConfig(proxy: GlobalProxyConfig): Promise<void> {
-    this.proxyConfig = { ...proxy };
-    this.appliedProxyKey = '';
-    const resolution = resolveGlobalProxy(this.proxyConfig);
-    if (resolution.kind === 'unavailable') return;
-    if (this.cookieSession) {
-      await this.syncSessionProxy(this.cookieSession);
-    }
-  }
-
   async requestWithCookie(req: CloudHttpRequest, cookie: string): Promise<CloudHttpResponse> {
     const sess = this.getOrCreateCookieSession();
     if (sess) {
-      await this.syncSessionProxy(sess);
       const headers: Record<string, string> = {
         ...req.headers,
         'X-QC-Origin': req.origin,
@@ -340,10 +303,6 @@ export class CloudSyncManager {
       this.state.authSource = 'none';
       this.emit();
     }
-  }
-
-  async onProxyChanged(proxy: GlobalProxyConfig): Promise<void> {
-    await this.deps.transport.applyProxyConfig(proxy);
   }
 
   async onSettingsChanged(prev: CloudSyncSettings, next: CloudSyncSettings): Promise<void> {
@@ -779,10 +738,7 @@ export class CloudSyncManager {
       const netKind = classifyTransportError(err);
       return {
         kind: 'network',
-        message:
-          netKind === 'proxyUnavailable'
-            ? 'ProxyUnavailable'
-            : `${netKind}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `${netKind}: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }
@@ -892,17 +848,10 @@ export class CloudSyncManager {
       );
     }
     if (kind === 'network') {
-      if (rawMessage.includes('ProxyUnavailable')) {
-        return tr(
-          lang,
-          'Proxy configuration invalid — check Settings → Data & Refresh',
-          '全局代理配置无效，请到「刷新与代理」检查'
-        );
-      }
       return tr(
         lang,
         'Network error reaching cloud — will retry automatically',
-        '连接云端失败，请检查网络或代理（稍后自动重试）'
+        '连接云端失败，请检查网络（稍后自动重试）'
       );
     }
     if (kind === 'transient') {

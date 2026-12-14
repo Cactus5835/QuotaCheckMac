@@ -136,7 +136,7 @@ export class QuotaScheduler {
     this.suspended = false;
     if (!this.running) return;
     if (this.wakeTimer) clearTimeout(this.wakeTimer);
-    // Wait 5s for network & proxy stabilization after wake
+    // Wait 5s for network stabilization after wake
     this.wakeTimer = setTimeout(() => {
       this.wakeTimer = null;
       const now = Date.now();

@@ -35,11 +35,9 @@ import type {
   CloudQuotaData,
   CloudSyncProviderId,
   DiagnosticLogEntry,
-  GlobalProxyConfig,
   LanguageMode,
   MenuBarWindowChoice,
   ProviderId,
-  ProxyTestResult,
   RefreshIntervalMinutes,
   ResolvedLanguage,
   SettingsSection,
@@ -99,7 +97,7 @@ export const SettingsView: React.FC<{
     state;
   const isDark = resolvedTheme === 'dark';
 
-  // Local UI state for modals, drag-and-drop, proxy draft, cloud sync, and diagnostics
+  // Local UI state for modals, drag-and-drop, cloud sync, and diagnostics
   const [draggedId, setDraggedId] = useState<ProviderId | null>(null);
   const [claudeCodeInput, setClaudeCodeInput] = useState('');
   const [manualModal, setManualModal] = useState<{
@@ -108,9 +106,6 @@ export const SettingsView: React.FC<{
     value: string;
     error?: string;
   } | null>(null);
-  const [proxyDraft, setProxyDraft] = useState<GlobalProxyConfig>(settings.proxy);
-  const [proxyTesting, setProxyTesting] = useState(false);
-  const [proxyTestResult, setProxyTestResult] = useState<ProxyTestResult | null>(null);
   const [cloudUrlDraft, setCloudUrlDraft] = useState<string>(settings.cloudSync.baseUrl);
   const [cloudUrlError, setCloudUrlError] = useState<string | null>(null);
   const [cloudNotice, setCloudNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -121,10 +116,6 @@ export const SettingsView: React.FC<{
   } | null>(null);
   const [agyNotice, setAgyNotice] = useState<string | null>(null);
   const [diagLogs, setDiagLogs] = useState<DiagnosticLogEntry[] | null>(null);
-
-  useEffect(() => {
-    setProxyDraft(settings.proxy);
-  }, [settings.proxy.mode, settings.proxy.type, settings.proxy.host, settings.proxy.port]);
 
   useEffect(() => {
     setCloudUrlDraft(settings.cloudSync.baseUrl);
@@ -176,20 +167,6 @@ export const SettingsView: React.FC<{
       return;
     }
     setManualModal(null);
-  };
-
-  const handleSaveProxy = async (next: GlobalProxyConfig) => {
-    setProxyDraft(next);
-    setProxyTestResult(null);
-    await window.quotaCheck.updateSettings({ proxy: next });
-  };
-
-  const handleTestProxy = async () => {
-    setProxyTesting(true);
-    setProxyTestResult(null);
-    const res = await window.quotaCheck.testProxy(proxyDraft);
-    setProxyTestResult(res);
-    setProxyTesting(false);
   };
 
   const handleSaveCloudUrl = async (rawUrl: string) => {
@@ -302,7 +279,7 @@ export const SettingsView: React.FC<{
   const navItems: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
     { id: 'services', label: tr(lang, 'Services & Auth', '服务与凭据'), icon: <Layers size={14} /> },
     { id: 'display', label: tr(lang, 'Display', '外观与显示'), icon: <Monitor size={14} /> },
-    { id: 'refresh', label: tr(lang, 'Data & Refresh', '刷新与代理'), icon: <RefreshCw size={14} /> },
+    { id: 'refresh', label: tr(lang, 'Data & Refresh', '数据与刷新'), icon: <RefreshCw size={14} /> },
     { id: 'cloud', label: tr(lang, 'Cloud Sync', '云端同步'), icon: <Cloud size={14} /> },
     { id: 'general', label: tr(lang, 'Alerts & General', '提醒与通用'), icon: <Sliders size={14} /> },
   ];
@@ -871,18 +848,11 @@ export const SettingsView: React.FC<{
         )}
 
         {/* ================================================================ */}
-        {/* 3. DATA & REFRESH (UNIFIED GLOBAL PROXY — NO CLAUDE ROUTING!)    */}
+        {/* 3. DATA & REFRESH    */}
         {/* ================================================================ */}
         {section === 'refresh' && (
           <div>
-            <div className="page-title">{tr(lang, 'Data & Refresh', '刷新与网络代理')}</div>
-            <div className="page-desc">
-              {tr(
-                lang,
-                'All providers (including Claude) share one unified global network configuration.',
-                '所有服务（包含 Claude）统一使用同一套全局网络代理设置，不再单独强制分流。'
-              )}
-            </div>
+            <div className="page-title">{tr(lang, 'Data & Refresh', '数据与刷新')}</div>
 
             <div className="prefs-card">
               <div className="prefs-row">
@@ -912,102 +882,6 @@ export const SettingsView: React.FC<{
                 </div>
               </div>
             </div>
-
-            <div className="prefs-card">
-              <div className="prefs-row">
-                <div>
-                  <div className="prefs-row-title">{tr(lang, 'Global Network Proxy', '全局网络代理')}</div>
-                  <div className="prefs-row-sub">
-                    {tr(
-                      lang,
-                      'Follow OS system proxy or configure a manual HTTP / SOCKS5 proxy for all services.',
-                      '默认跟随系统代理，或为全部服务配置统一的手动 HTTP / SOCKS5 代理。'
-                    )}
-                  </div>
-                </div>
-                <div className="segmented">
-                  <button
-                    className="segmented-item"
-                    data-active={proxyDraft.mode === 'system'}
-                    onClick={() => void handleSaveProxy({ ...proxyDraft, mode: 'system' })}
-                  >
-                    {tr(lang, 'System', '跟随系统')}
-                  </button>
-                  <button
-                    className="segmented-item"
-                    data-active={proxyDraft.mode === 'manual'}
-                    onClick={() => void handleSaveProxy({ ...proxyDraft, mode: 'manual' })}
-                  >
-                    {tr(lang, 'Manual', '手动代理')}
-                  </button>
-                </div>
-              </div>
-
-              {proxyDraft.mode === 'manual' && (
-                <div className="prefs-row" style={{ flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
-                    <select
-                      className="select"
-                      value={proxyDraft.type}
-                      onChange={(e) =>
-                        void handleSaveProxy({
-                          ...proxyDraft,
-                          type: e.target.value as 'http' | 'socks5',
-                        })
-                      }
-                    >
-                      <option value="http">HTTP</option>
-                      <option value="socks5">SOCKS5</option>
-                    </select>
-                    <input
-                      className="input"
-                      style={{ flex: 1, minWidth: 140 }}
-                      placeholder="127.0.0.1"
-                      value={proxyDraft.host}
-                      onChange={(e) => setProxyDraft({ ...proxyDraft, host: e.target.value })}
-                      onBlur={() => void handleSaveProxy(proxyDraft)}
-                    />
-                    <input
-                      className="input tabular"
-                      style={{ width: 84 }}
-                      type="number"
-                      min={1}
-                      max={65535}
-                      value={proxyDraft.port || ''}
-                      onChange={(e) =>
-                        setProxyDraft({ ...proxyDraft, port: Number(e.target.value) || 0 })
-                      }
-                      onBlur={() => void handleSaveProxy(proxyDraft)}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="prefs-row">
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  {proxyTestResult && (
-                    <span style={{ color: proxyTestResult.ok ? 'var(--status-live)' : 'var(--danger)' }}>
-                      {proxyTestResult.ok
-                        ? tr(
-                            lang,
-                            `Connected (${proxyTestResult.latencyMs}ms)`,
-                            `连接成功（${proxyTestResult.latencyMs}ms）`
-                          )
-                        : tr(
-                            lang,
-                            `Connection failed: ${proxyTestResult.error}`,
-                            `连接失败：${proxyTestResult.error}`
-                          )}
-                    </span>
-                  )}
-                </div>
-                <button className="btn" disabled={proxyTesting} onClick={() => void handleTestProxy()}>
-                  {proxyTesting
-                    ? tr(lang, 'Testing…', '测试中…')
-                    : tr(lang, 'Test Connection', '测试连通性')}
-                </button>
-              </div>
-            </div>
           </div>
         )}
 
@@ -1020,8 +894,8 @@ export const SettingsView: React.FC<{
             <div className="page-desc">
               {tr(
                 lang,
-                'Push fresh local quota snapshots to your private cloud dashboard via /api/quota/mac. Uses the unified global network proxy.',
-                '通过 /api/quota/mac 将本地采集到的额度快照自动推送至你的私人云端看板，复用统一全局代理配置。'
+                'Push fresh local quota snapshots to your private cloud dashboard via /api/quota/mac.',
+                '通过 /api/quota/mac 将本地采集到的额度快照自动推送至你的私人云端看板。'
               )}
             </div>
 

@@ -1,11 +1,9 @@
 import { spawn } from 'node:child_process';
 import type { AccountSummary, QuotaLimit, QuotaSnapshot, QuotaWindow } from '../../shared/types';
 import { detectLocalAntigravity } from '../auth/local-credentials';
-import { buildSubprocessProxyEnv } from '../network';
 import {
   preserveFutureResetDates,
   type ProviderAdapter,
-  type ProviderContext,
   type ProviderFetchResult,
   type ProviderProbeInfo,
 } from './types';
@@ -263,21 +261,7 @@ export const antigravityProvider: ProviderAdapter = {
       };
     }
 
-    const env = buildSubprocessProxyEnv(
-      ctx.envOptions?.env ?? process.env,
-      ctx.network.getProxyResolution()
-    );
-    if (!env) {
-      return {
-        ok: false,
-        failure: {
-          code: 'network',
-          networkKind: 'proxyUnavailable',
-          message: 'Proxy configuration invalid',
-        },
-        account: baseAccount,
-      };
-    }
+    const env = ctx.envOptions?.env ?? process.env;
 
     // Try fast `agy usage --json` (quotaflow.py style), then fallback to `agy -p "/usage" --output-format json` (cc-bar style)
     const nullLog = process.platform === 'win32' ? 'NUL' : '/dev/null';

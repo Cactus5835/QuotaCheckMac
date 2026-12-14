@@ -179,12 +179,6 @@ export function createDefaultSettings(): AppSettings {
     providers,
     menuBarWindow: 'primary',
     refreshIntervalMinutes: 2,
-    proxy: {
-      mode: 'system',
-      type: 'http',
-      host: '127.0.0.1',
-      port: 7890,
-    },
     popoverShowsEmail: true,
     showServiceStatus: true,
     floatingHudEnabled: false,

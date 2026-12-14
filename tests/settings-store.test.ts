@@ -19,23 +19,12 @@ describe('Popover email visibility', () => {
     expect(new SettingsStore(dir).get().popoverShowsEmail).toBe(true);
   });
 
-  it.each([
-    [true, true, false],
-    [true, false, false],
-    [false, true, true],
-    [false, false, false],
-  ])('migrates privacyMode=%s and popoverShowsEmail=%s to %s once', (privacyMode, popoverShowsEmail, expected) => {
-    const file = path.join(dir, 'settings.json');
-    fs.writeFileSync(file, JSON.stringify({ privacyMode, popoverShowsEmail, language: 'zh' }));
-
+  it('persists email visibility changes across restarts', () => {
+    new SettingsStore(dir).update({ popoverShowsEmail: false });
     const store = new SettingsStore(dir);
-    expect(store.get().popoverShowsEmail).toBe(expected);
-    expect(store.get()).not.toHaveProperty('privacyMode');
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    expect(saved).not.toHaveProperty('privacyMode');
-    expect(saved).toMatchObject({ popoverShowsEmail: expected, language: 'zh' });
+    expect(store.get().popoverShowsEmail).toBe(false);
 
-    store.update({ popoverShowsEmail: !expected });
-    expect(new SettingsStore(dir).get().popoverShowsEmail).toBe(!expected);
+    store.update({ popoverShowsEmail: true });
+    expect(new SettingsStore(dir).get().popoverShowsEmail).toBe(true);
   });
 });

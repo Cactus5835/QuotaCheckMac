@@ -57,12 +57,8 @@ function createFakeTransport(opts: {
 }): {
   transport: CloudTransport;
   requests: RecordedRequest[];
-  state: { lastProxyHost?: string };
 } {
   const requests: RecordedRequest[] = [];
-  const state = {
-    lastProxyHost: undefined as string | undefined,
-  };
 
   const transport: CloudTransport = {
     requestWithCookie: async (req, cookie) => {
@@ -70,12 +66,9 @@ function createFakeTransport(opts: {
       if (opts.onCookie) return opts.onCookie(req, cookie);
       return { status: 401, bodyText: '{"error":"sign-in"}', headers: {} };
     },
-    applyProxyConfig: async (proxy) => {
-      state.lastProxyHost = proxy.mode === 'manual' ? proxy.host : 'system';
-    },
   };
 
-  return { transport, requests, state };
+  return { transport, requests };
 }
 
 describe('Cloud Sync payload mapping, URL validation & external-browser credential parsing', () => {
@@ -786,15 +779,17 @@ describe('Cloud Cookie vault, settings migration & diagnostic redaction', () => 
     });
   });
 
-  it('retains existing switches, proxy and encrypted Cookie on upgrade', () => {
+  it('retains switches and encrypted Cookie on upgrade', () => {
     const dir = mkTempDir();
     const providers = { codex: false, antigravity: true, commandCode: false, copilot: true };
-    const proxy = { mode: 'manual', host: 'localhost', port: 8080 };
     new OAuthVaultStore(dir).setCloudCookie('session_token=test123');
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ proxy, cloudSync: { providers } }));
+    const file = path.join(dir, 'settings.json');
+    const retained = { refreshIntervalMinutes: 5, cloudSync: { providers } };
+    fs.writeFileSync(file, JSON.stringify(retained));
     const settings = new SettingsStore(dir).get();
     expect(settings.cloudSync.providers).toEqual({ ...providers, claude: false, cursor: false, opencodeGo: false });
-    expect(settings.proxy).toMatchObject(proxy);
+    expect(settings.refreshIntervalMinutes).toBe(5);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(retained);
     expect(new OAuthVaultStore(dir).getCloudCookie()?.cookie).toBe('session_token=test123');
   });
 });

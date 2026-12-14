@@ -16,7 +16,6 @@ import {
 } from '../auth/local-credentials';
 import { refreshOpenAIOAuthToken } from '../auth/oauth-flows';
 import {
-  buildSubprocessProxyEnv,
   classifyTransportError,
   makeHttpFailure,
   type UnifiedNetworkClient,
@@ -449,20 +448,7 @@ export const codexProvider: ProviderAdapter = {
           }
         }
         if (cliPath) {
-          const env = buildSubprocessProxyEnv(
-            ctx.envOptions?.env ?? process.env,
-            ctx.network.getProxyResolution()
-          );
-          if (!env) {
-            return {
-              ok: false,
-              failure: {
-                code: 'network',
-                networkKind: 'proxyUnavailable',
-                message: 'Proxy configuration invalid',
-              },
-            };
-          }
+          const env = ctx.envOptions?.env ?? process.env;
           const cliSnap = await fetchViaCodexAppServer(cliPath, env, nowMs);
           if (cliSnap) {
             const snapshot = preserveFutureResetDates(cliSnap, ctx.previousSnapshot, nowMs);

@@ -164,7 +164,6 @@ export type NetworkFailureKind =
   | 'cannotConnect'
   | 'timedOut'
   | 'tls'
-  | 'proxyUnavailable'
   | 'other';
 
 export type QuotaErrorCode =
@@ -225,23 +224,6 @@ export interface ServiceStatusSnapshot {
   failed?: boolean;
 }
 
-export type ProxyMode = 'system' | 'manual';
-export type ProxyType = 'http' | 'socks5';
-
-export interface GlobalProxyConfig {
-  mode: ProxyMode;
-  type: ProxyType;
-  host: string;
-  port: number;
-}
-
-export type ProxyUnavailableReason = 'manualIncomplete' | 'invalidHost' | 'invalidPort';
-
-export type ProxyResolution =
-  | { kind: 'system' }
-  | { kind: 'proxy'; type: ProxyType; host: string; port: number; address: string; url: string }
-  | { kind: 'unavailable'; reason: ProxyUnavailableReason };
-
 export type MenuBarWindowChoice = 'primary' | 'weekly' | 'both';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type LanguageMode = 'auto' | 'zh' | 'en';
@@ -273,7 +255,6 @@ export interface AppSettings {
   providers: Record<ProviderId, ProviderDisplayConfig>;
   menuBarWindow: MenuBarWindowChoice;
   refreshIntervalMinutes: RefreshIntervalMinutes;
-  proxy: GlobalProxyConfig;
   popoverShowsEmail: boolean;
   showServiceStatus: boolean;
   floatingHudEnabled: boolean;
@@ -354,12 +335,6 @@ export interface AppStatePayload {
   isRefreshing: boolean;
 }
 
-export interface ProxyTestResult {
-  ok: boolean;
-  latencyMs?: number;
-  error?: string;
-}
-
 export interface QuotaCheckBridge {
   getState: () => Promise<AppStatePayload>;
   onStateChange: (cb: (state: AppStatePayload) => void) => () => void;
@@ -380,7 +355,6 @@ export interface QuotaCheckBridge {
     kind?: 'apiKey' | 'cookie' | 'token'
   ) => Promise<{ ok: boolean; error?: string }>;
   clearManualCredential: (provider: ProviderId) => Promise<void>;
-  testProxy: (proxy: GlobalProxyConfig) => Promise<ProxyTestResult>;
   openCloudLogin: () => Promise<{ ok: boolean; error?: string }>;
   saveCloudCookie: (
     cookieOrCurl: string

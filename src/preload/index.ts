@@ -4,7 +4,6 @@ import type {
   AppStatePayload,
   CloudSyncProviderId,
   FloatingHudPosition,
-  GlobalProxyConfig,
   MainTab,
   ProviderDisplayConfig,
   ProviderId,
@@ -40,7 +39,6 @@ const api: QuotaCheckBridge & { resizePopover: (height: number) => void } = {
   ) => ipcRenderer.invoke('cred:save-manual', provider, value, kind),
   clearManualCredential: (provider: ProviderId) =>
     ipcRenderer.invoke('cred:clear-manual', provider),
-  testProxy: (proxy: GlobalProxyConfig) => ipcRenderer.invoke('net:test-proxy', proxy),
   openCloudLogin: () => ipcRenderer.invoke('cloud:open-login'),
   saveCloudCookie: (cookie: string) => ipcRenderer.invoke('cloud:save-cookie', cookie),
   clearCloudCookie: () => ipcRenderer.invoke('cloud:clear-cookie'),

@@ -18,7 +18,6 @@ import type {
   AppStatePayload,
   CloudSyncProviderId,
   FloatingHudPosition,
-  GlobalProxyConfig,
   MainTab,
   ProviderDisplayConfig,
   ProviderId,
@@ -160,9 +159,6 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('cred:clear-manual', (_e, provider: ProviderId) =>
     appState?.clearManualCredential(provider)
-  );
-  ipcMain.handle('net:test-proxy', (_e, proxy: GlobalProxyConfig) =>
-    appState?.testProxy(proxy)
   );
   ipcMain.handle('cloud:open-login', () => appState?.openCloudLogin());
   ipcMain.handle('cloud:save-cookie', (_e, cookie: string) => appState?.saveCloudCookie(cookie));
@@ -449,7 +445,7 @@ void app.whenReady().then(async () => {
               getLanguage: () => 'en',
               getSnapshots: () => ({}),
               vault: new OAuthVaultStore(path.join(app.getPath('userData'), 'wire-test')),
-              transport: new ElectronCloudTransport(appState!.network, settings.proxy),
+              transport: new ElectronCloudTransport(appState!.network),
               logger: appState!.logger,
               sendExpiryNotification: () => {},
               onStateChange: () => {},
