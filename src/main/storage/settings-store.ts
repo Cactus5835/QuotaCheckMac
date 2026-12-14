@@ -114,9 +114,17 @@ export class SettingsStore {
 
   private loadFromDisk(): AppSettings {
     const defaults = createDefaultSettings();
-    const saved = readJsonSafe<Partial<AppSettings>>(this.filePath);
+    const saved = readJsonSafe<Partial<AppSettings> & { privacyMode?: boolean }>(this.filePath);
     if (!saved || typeof saved !== 'object') {
       return defaults;
+    }
+
+    if ('privacyMode' in saved) {
+      if (saved.privacyMode === true) {
+        saved.popoverShowsEmail = false;
+      }
+      delete saved.privacyMode;
+      atomicWriteJson(this.filePath, saved);
     }
 
     const providers = this.mergeProviders(defaults.providers, saved.providers ?? {});

@@ -19,7 +19,6 @@ import type {
   QuotaLimit,
 } from '@shared/types';
 import { ProviderTile } from '../components/Icons';
-import { PrivacyText } from '../components/PrivacyText';
 import { ProgressBar } from '../components/ProgressBar';
 import { ResetTimeText } from '../components/ResetTimeText';
 import { useAppState } from '../hooks/useAppState';
@@ -106,11 +105,7 @@ const ProviderBlock: React.FC<{
             {showEmail && (
               <>
                 <span>·</span>
-                <PrivacyText
-                  text={account?.email}
-                  privacyMode={settings.privacyMode}
-                  className="truncate"
-                />
+                <span className="truncate">{account?.email}</span>
               </>
             )}
           </div>

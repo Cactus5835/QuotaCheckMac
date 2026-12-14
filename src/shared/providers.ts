@@ -195,7 +195,6 @@ export function createDefaultSettings(): AppSettings {
     },
     language: 'auto',
     theme: 'system',
-    privacyMode: false,
     launchAtLogin: false,
     onboardingCompleted: false,
     copilotCustomClientId: '',

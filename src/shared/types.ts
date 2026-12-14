@@ -281,7 +281,6 @@ export interface AppSettings {
   alerts: AlertSettings;
   language: LanguageMode;
   theme: ThemeMode;
-  privacyMode: boolean;
   launchAtLogin: boolean;
   onboardingCompleted: boolean;
   copilotCustomClientId: string;

@@ -389,7 +389,7 @@ export const SettingsView: React.FC<{
                           )}
                           {rt.oauthConfigured && (
                             <span className="auth-pill" data-cat="oauth">
-                              OAuth{rt.oauthEmail && !settings.privacyMode ? ` · ${rt.oauthEmail}` : ''}
+                              OAuth{rt.oauthEmail ? ` · ${rt.oauthEmail}` : ''}
                             </span>
                           )}
                           {rt.manualKeyConfigured && (
@@ -1365,8 +1365,8 @@ export const SettingsView: React.FC<{
             <div className="page-desc">
               {tr(
                 lang,
-                'Low-quota desktop alerts, language, privacy mode, startup, and redacted logs.',
-                '低额度系统通知、界面语言、截图隐私模式、开机自启与本地脱敏诊断日志。'
+                'Low-quota desktop alerts, language, startup, and redacted logs.',
+                '低额度系统通知、界面语言、开机自启与本地脱敏诊断日志。'
               )}
             </div>
 
@@ -1460,21 +1460,6 @@ export const SettingsView: React.FC<{
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div className="prefs-row">
-                <div>
-                  <div className="prefs-row-title">{tr(lang, 'Screenshot Privacy Mode', '截图隐私模式')}</div>
-                  <div className="prefs-row-sub">
-                    {tr(lang, 'Replaces account emails with solid placeholders for safe sharing.', '隐藏界面中的账号邮箱以便安全截图分享。')}
-                  </div>
-                </div>
-                <ToggleSwitch
-                  checked={settings.privacyMode}
-                  onChange={(privacyMode) =>
-                    void window.quotaCheck.updateSettings({ privacyMode })
-                  }
-                />
               </div>
 
               <div className="prefs-row">

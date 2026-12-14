@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { tr } from '@shared/i18n';
 import type { MainTab, SettingsSection } from '@shared/types';
 import { useAppState } from '../hooks/useAppState';
@@ -52,24 +52,6 @@ export const MainWindowView: React.FC = () => {
         </div>
 
         <div className="no-drag" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            className="icon-btn"
-            title={
-              state.settings.privacyMode
-                ? tr(lang, 'Privacy Mode On', '隐私模式已开启')
-                : tr(lang, 'Privacy Mode Off', '隐私模式已关闭')
-            }
-            onClick={() =>
-              void window.quotaCheck.updateSettings({
-                privacyMode: !state.settings.privacyMode,
-              })
-            }
-            style={{
-              color: state.settings.privacyMode ? 'var(--accent)' : undefined,
-            }}
-          >
-            {state.settings.privacyMode ? <EyeOff size={14} /> : <Eye size={14} />}
-          </button>
           <button
             className="icon-btn"
             title={tr(lang, 'Refresh Now', '立即刷新')}
